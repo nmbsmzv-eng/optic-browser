@@ -3,480 +3,518 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>OPTIC Browser — лёгкий браузер на Rust для Windows</title>
-<meta name="description" content="OPTIC Browser — нативный браузер для Windows на Rust. Настраиваемый лимит ОЗУ от 100 до 4000 МБ, 60 FPS на YouTube, темы, встроенный обход блокировок.">
+<title>OPTIC — лёгкий браузер для Windows</title>
+<meta name="description" content="Нативный браузер для Windows на Rust (Win32 + GDI+ + WebView2). Настраиваемый лимит ОЗУ от 100 до 4000 МБ, 60 FPS YouTube, 12+1 тем и встроенный DPI-обход.">
 <link rel="icon" href="optic.ico">
 <style>
+  @property --bg { syntax: "<color>"; inherits: true; initial-value: #101311; }
+  @property --bg-grad { syntax: "<color>"; inherits: true; initial-value: #1b231a; }
+  @property --surface { syntax: "<color>"; inherits: true; initial-value: #181d19; }
+  @property --surface-hover { syntax: "<color>"; inherits: true; initial-value: #232b23; }
+  @property --border { syntax: "<color>"; inherits: true; initial-value: #303b31; }
+  @property --accent { syntax: "<color>"; inherits: true; initial-value: #c4f179; }
+  @property --accent2 { syntax: "<color>"; inherits: true; initial-value: #85b96e; }
+  @property --text { syntax: "<color>"; inherits: true; initial-value: #f0f3eb; }
+  @property --muted { syntax: "<color>"; inherits: true; initial-value: #a4afa0; }
+  @property --ink { syntax: "<color>"; inherits: true; initial-value: #172010; }
+
   :root {
-    --bg: #090b12;
-    --bg2: #0f1422;
-    --surface: #131927;
-    --surface2: #1a2133;
-    --border: #262f46;
-    --text: #eef2fa;
-    --muted: #8f9ab6;
-    --a1: #58c4f6;
-    --a2: #a78bfa;
-    --green: #4ade80;
-    --amber: #fbbf24;
-    --radius: 20px;
+    color-scheme: dark;
+    --bg: #101311;
+    --bg-grad: #1b231a;
+    --surface: #181d19;
+    --surface-hover: #232b23;
+    --border: #303b31;
+    --accent: #c4f179;
+    --accent2: #85b96e;
+    --text: #f0f3eb;
+    --muted: #a4afa0;
+    --ink: #172010;
+    --mono: "Cascadia Mono", "Consolas", ui-monospace, monospace;
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    transition:
+      --bg 280ms ease-out, --bg-grad 280ms ease-out, --surface 280ms ease-out,
+      --surface-hover 280ms ease-out, --border 280ms ease-out, --accent 280ms ease-out,
+      --accent2 280ms ease-out, --text 280ms ease-out, --muted 280ms ease-out, --ink 280ms ease-out;
   }
-  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  *, *::before, *::after { box-sizing: border-box; }
   html { scroll-behavior: smooth; }
   body {
+    margin: 0;
     background: var(--bg);
     color: var(--text);
-    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
-    line-height: 1.55;
-    overflow-x: hidden;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
   }
   a { color: inherit; text-decoration: none; }
-  .wrap { max-width: 1160px; margin: 0 auto; padding: 0 24px; }
-  .grad-text {
-    background: linear-gradient(120deg, var(--a1), var(--a2));
-    -webkit-background-clip: text; background-clip: text;
-    -webkit-text-fill-color: transparent;
-  }
+  button, input { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-  /* Фон */
-  .bg-glow {
-    position: fixed; inset: 0; z-index: -1; pointer-events: none;
-    background:
-      radial-gradient(800px 500px at 15% -10%, rgba(88,196,246,0.14), transparent 60%),
-      radial-gradient(700px 500px at 95% 10%, rgba(167,139,250,0.13), transparent 60%),
-      radial-gradient(900px 600px at 50% 110%, rgba(88,196,246,0.06), transparent 60%);
-  }
-  .stars { position: fixed; inset: 0; z-index: -1; pointer-events: none; opacity: 0.55; }
+  .wrap { width: min(100% - 48px, 1020px); margin-inline: auto; }
 
-  /* Навигация */
-  nav {
-    position: sticky; top: 0; z-index: 50;
-    backdrop-filter: blur(14px);
-    background: rgba(9, 11, 18, 0.7);
-    border-bottom: 1px solid rgba(38, 47, 70, 0.6);
+  /* Верхняя полоса */
+  .topbar {
+    position: sticky; top: 0; z-index: 40;
+    background: color-mix(in srgb, var(--bg) 88%, transparent);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--border);
   }
-  .nav-inner { display: flex; align-items: center; justify-content: space-between; height: 66px; }
-  .logo { display: flex; align-items: center; gap: 10px; font-weight: 800; letter-spacing: 0.16em; font-size: 17px; }
-  .logo-mark {
-    width: 30px; height: 30px; border-radius: 9px;
-    background: linear-gradient(135deg, #10162a, #0a0c16);
-    border: 1px solid rgba(88,196,246,0.5);
-    display: grid; place-items: center;
+  .topbar-inner {
+    height: 58px;
+    display: flex; align-items: center; justify-content: space-between; gap: 16px;
   }
-  .logo-mark span {
-    width: 16px; height: 16px; border-radius: 50%;
-    border: 3px solid transparent;
-    background: linear-gradient(#0d1220, #0d1220) padding-box, linear-gradient(135deg, var(--a1), var(--a2)) border-box;
-    position: relative;
+  .wordmark {
+    display: inline-flex; align-items: center; gap: 9px;
+    color: var(--accent); font-size: 13px; font-weight: 700; letter-spacing: .22em;
   }
-  .logo-mark span::after {
-    content: ""; position: absolute; inset: 3px; border-radius: 50%;
-    background: linear-gradient(135deg, var(--a1), var(--a2));
+  .mark {
+    width: 19px; height: 19px; display: grid; place-items: center;
+    border: 1px solid currentColor; border-radius: 50%; transform: rotate(-35deg);
   }
-  .nav-links { display: flex; gap: 28px; font-size: 14px; color: var(--muted); }
-  .nav-links a:hover { color: var(--text); }
+  .mark::before { content: ""; width: 22px; height: 7px; border: 1px solid currentColor; border-radius: 50%; }
+  .nav { display: flex; align-items: center; gap: 22px; font-size: 13.5px; color: var(--muted); }
+  .nav a:hover { color: var(--text); }
   .btn {
     display: inline-flex; align-items: center; gap: 8px;
-    padding: 11px 20px; border-radius: 999px;
-    font-weight: 700; font-size: 14px; cursor: pointer; border: 1px solid var(--border);
-    background: var(--surface); color: var(--text);
-    transition: transform .15s ease, border-color .15s ease, box-shadow .2s ease;
+    padding: 8px 15px; border-radius: 9px; font-size: 13.5px; font-weight: 600;
+    border: 1px solid var(--border); background: var(--surface); color: var(--text);
+    transition: background-color 140ms, border-color 140ms, transform 100ms;
   }
-  .btn:hover { transform: translateY(-1px); border-color: var(--a1); }
+  .btn:hover { background: var(--surface-hover); border-color: color-mix(in srgb, var(--accent) 60%, var(--border)); }
+  .btn:active { transform: scale(.98); }
   .btn-primary {
-    border: none; color: #fff;
-    background: linear-gradient(120deg, var(--a1), var(--a2));
-    box-shadow: 0 10px 30px rgba(120, 160, 250, 0.25);
+    border-color: transparent; background: var(--accent); color: var(--ink); font-weight: 650;
   }
-  .btn-primary:hover { box-shadow: 0 14px 40px rgba(120, 160, 250, 0.38); }
-  .btn-lg { padding: 15px 28px; font-size: 16px; }
+  .btn-primary:hover { background: color-mix(in srgb, var(--accent) 88%, white); border-color: transparent; }
 
-  /* Hero */
-  .hero { padding: 90px 0 70px; display: grid; grid-template-columns: 1.1fr 0.9fr; gap: 48px; align-items: center; }
-  .badge {
-    display: inline-flex; align-items: center; gap: 8px;
-    padding: 6px 14px; border-radius: 999px; font-size: 13px; font-weight: 600;
-    border: 1px solid var(--border); background: rgba(19,25,39,0.7); color: var(--muted);
+  /* Главный блок */
+  .hero { padding: 54px 0 36px; }
+  .hero-top {
+    display: grid; grid-template-columns: 1.25fr 0.75fr; gap: 36px; align-items: end;
+    margin-bottom: 34px;
   }
-  .badge i { width: 8px; height: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 10px var(--green); }
-  .hero h1 { font-size: clamp(38px, 5.6vw, 66px); line-height: 1.05; font-weight: 800; letter-spacing: -0.02em; margin: 20px 0 18px; }
-  .hero p.lead { font-size: 18px; color: var(--muted); max-width: 560px; }
-  .hero-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 32px; }
-  .hero-meta { display: flex; flex-wrap: wrap; gap: 22px; margin-top: 30px; font-size: 13px; color: var(--muted); }
-  .hero-meta b { color: var(--text); }
+  .meta-line {
+    font-family: var(--mono); font-size: 12px; color: var(--muted);
+    display: flex; flex-wrap: wrap; gap: 14px; margin-bottom: 14px;
+  }
+  .meta-line span::before { content: "· "; opacity: .5; }
+  .meta-line span:first-child::before { content: ""; }
+  h1 {
+    margin: 0;
+    font-size: clamp(34px, 5vw, 56px);
+    line-height: 1.04;
+    letter-spacing: -.045em;
+    font-weight: 650;
+  }
+  .hero-aside { display: flex; flex-direction: column; gap: 18px; }
+  .lead { margin: 0; font-size: 15.5px; color: var(--muted); line-height: 1.58; }
+  .hero-actions { display: flex; flex-wrap: wrap; gap: 10px; }
 
-  /* Планета */
-  .planet-stage { position: relative; display: grid; place-items: center; min-height: 420px; }
-  .orbit {
-    position: absolute; width: 440px; height: 440px; border-radius: 50%;
-    border: 1px dashed rgba(143, 154, 182, 0.25);
-    animation: spinOrbit 40s linear infinite;
-  }
-  .orbit::before {
-    content: ""; position: absolute; top: 50%; left: -6px; width: 12px; height: 12px; border-radius: 50%;
-    background: var(--a2); box-shadow: 0 0 16px var(--a2);
-  }
-  .orbit.o2 { width: 360px; height: 360px; animation-duration: 26s; animation-direction: reverse; border-color: rgba(88,196,246,0.18); }
-  .orbit.o2::before { background: var(--a1); box-shadow: 0 0 16px var(--a1); left: auto; right: -6px; }
-  @keyframes spinOrbit { to { transform: rotate(360deg); } }
-  .planet {
-    position: relative; width: 290px; height: 290px; border-radius: 50%; overflow: hidden;
-    cursor: grab; touch-action: none; user-select: none;
-    box-shadow:
-      inset -40px -30px 80px rgba(0,0,0,0.75),
-      inset 18px 14px 40px rgba(255,255,255,0.08),
-      0 0 80px rgba(88,196,246,0.28),
-      0 0 160px rgba(167,139,250,0.18);
-    background: #123a5c;
-  }
-  .planet:active { cursor: grabbing; }
-  .planet-surface {
-    position: absolute; top: 0; left: 0; height: 100%; width: 200%;
-    background:
-      radial-gradient(ellipse 60px 40px at 8% 30%, #3fa37a 60%, transparent 62%),
-      radial-gradient(ellipse 90px 55px at 22% 62%, #4cb586 60%, transparent 62%),
-      radial-gradient(ellipse 50px 70px at 36% 28%, #3a9a72 60%, transparent 62%),
-      radial-gradient(ellipse 70px 35px at 44% 76%, #57c18f 60%, transparent 62%),
-      radial-gradient(ellipse 60px 40px at 58% 30%, #3fa37a 60%, transparent 62%),
-      radial-gradient(ellipse 90px 55px at 72% 62%, #4cb586 60%, transparent 62%),
-      radial-gradient(ellipse 50px 70px at 86% 28%, #3a9a72 60%, transparent 62%),
-      radial-gradient(ellipse 70px 35px at 94% 76%, #57c18f 60%, transparent 62%),
-      linear-gradient(180deg, #e8f4ff 0 6%, #1b5f8f 12%, #1a6aa0 50%, #1b5f8f 88%, #e8f4ff 94%);
-    will-change: transform;
-  }
-  .planet-clouds {
-    position: absolute; inset: 0; border-radius: 50%; pointer-events: none;
-    background:
-      radial-gradient(ellipse 70px 14px at 30% 40%, rgba(255,255,255,0.35), transparent 70%),
-      radial-gradient(ellipse 90px 16px at 65% 58%, rgba(255,255,255,0.28), transparent 70%),
-      radial-gradient(ellipse 50px 10px at 50% 22%, rgba(255,255,255,0.3), transparent 70%);
-  }
-  .planet-shade {
-    position: absolute; inset: 0; border-radius: 50%; pointer-events: none;
-    background: radial-gradient(circle at 32% 28%, rgba(255,255,255,0.22), transparent 42%),
-                radial-gradient(circle at 75% 80%, rgba(0,0,0,0.55), transparent 60%);
-  }
-  .planet-hint { position: absolute; bottom: 6px; font-size: 12px; color: var(--muted); }
-
-  /* Секции */
-  section { padding: 80px 0; }
-  .sec-head { text-align: center; max-width: 680px; margin: 0 auto 48px; }
-  .sec-kicker { font-size: 12px; font-weight: 700; letter-spacing: 0.18em; text-transform: uppercase; color: var(--a1); }
-  .sec-head h2 { font-size: clamp(28px, 3.6vw, 42px); font-weight: 800; letter-spacing: -0.01em; margin: 10px 0 12px; }
-  .sec-head p { color: var(--muted); font-size: 16px; }
-
-  /* Статы */
-  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
-  .stat {
-    padding: 26px 22px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--border);
-    text-align: center;
-  }
-  .stat-num { font-size: 34px; font-weight: 800; }
-  .stat-label { color: var(--muted); font-size: 14px; margin-top: 4px; }
-
-  /* Фичи */
-  .features { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
-  .feature {
-    padding: 26px; border-radius: var(--radius);
-    background: linear-gradient(180deg, var(--surface), rgba(19,25,39,0.6));
+  /* Живой макет окна OPTIC Browser */
+  .browser-frame {
     border: 1px solid var(--border);
-    transition: transform .2s ease, border-color .2s ease;
+    border-radius: 16px;
+    overflow: hidden;
+    background: var(--bg);
+    box-shadow: 0 28px 60px rgba(0, 0, 0, .42);
   }
-  .feature:hover { transform: translateY(-4px); border-color: rgba(88,196,246,0.55); }
-  .f-icon {
-    width: 46px; height: 46px; border-radius: 14px; display: grid; place-items: center;
-    font-size: 22px; margin-bottom: 16px;
-    background: linear-gradient(135deg, rgba(88,196,246,0.18), rgba(167,139,250,0.18));
-    border: 1px solid rgba(88,196,246,0.3);
+  .chrome-tabs {
+    height: 40px; padding: 6px 10px 0;
+    background: linear-gradient(90deg, var(--bg), var(--bg-grad));
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
   }
-  .feature h3 { font-size: 18px; margin-bottom: 8px; }
-  .feature p { color: var(--muted); font-size: 14.5px; }
+  .tabs-left { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .tab-pill {
+    height: 29px; padding: 0 12px; border-radius: 9px;
+    border: 1px solid var(--border); background: var(--surface);
+    color: var(--muted); font-size: 12px; display: inline-flex; align-items: center; gap: 8px;
+    white-space: nowrap; cursor: pointer;
+    transition: background-color 140ms, border-color 140ms, color 140ms;
+  }
+  .tab-pill.active {
+    background: var(--surface-hover);
+    border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+    color: var(--text);
+  }
+  .tab-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); }
+  .tab-pill.active .tab-dot { background: var(--accent); }
+  .win-ctrls { display: flex; gap: 14px; font-family: var(--mono); font-size: 12px; color: var(--muted); padding-right: 6px; user-select: none; }
 
-  /* RAM демо */
-  .ram-demo {
-    display: grid; grid-template-columns: 1fr 1fr; gap: 28px; align-items: center;
-    padding: 36px; border-radius: 26px; background: var(--surface); border: 1px solid var(--border);
+  .chrome-nav {
+    height: 44px; padding: 0 10px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; gap: 6px;
   }
-  .ram-value { font-size: 52px; font-weight: 800; line-height: 1; }
-  .ram-tier { margin-top: 10px; font-weight: 700; color: var(--a1); font-size: 18px; }
-  input[type=range] {
-    width: 100%; margin-top: 26px; height: 8px; border-radius: 999px; outline: none;
-    -webkit-appearance: none; appearance: none;
-    background: linear-gradient(90deg, var(--a1), var(--a2)); cursor: pointer;
+  .nav-ico {
+    width: 28px; height: 28px; border-radius: 7px; border: 1px solid var(--border);
+    background: var(--bg); color: var(--muted); font-size: 13px;
+    display: grid; place-items: center; flex: none;
   }
-  input[type=range]::-webkit-slider-thumb {
-    -webkit-appearance: none; width: 24px; height: 24px; border-radius: 50%;
-    background: #fff; border: 4px solid var(--a1); box-shadow: 0 2px 12px rgba(0,0,0,0.5);
+  .url-bar {
+    flex: 1; min-width: 0; height: 28px; padding: 0 12px; border-radius: 8px;
+    border: 1px solid var(--border); background: var(--bg);
+    display: flex; align-items: center; gap: 8px;
+    font-family: var(--mono); font-size: 12px; color: var(--muted);
+    overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
   }
-  input[type=range]::-moz-range-thumb {
-    width: 18px; height: 18px; border-radius: 50%; background: #fff; border: 4px solid var(--a1);
+  .url-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); flex: none; }
+  .ram-chip {
+    height: 28px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--border);
+    background: var(--bg); font-family: var(--mono); font-size: 11.5px; color: var(--accent);
+    display: inline-flex; align-items: center; gap: 7px; flex: none;
   }
-  .ram-scale { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; margin-top: 8px; }
-  .ram-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-  .ram-cell { padding: 16px; border-radius: 14px; background: var(--bg2); border: 1px solid var(--border); }
-  .ram-cell span { display: block; font-size: 12px; color: var(--muted); }
-  .ram-cell b { font-size: 20px; }
+  .ram-chip i { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 
-  /* Темы */
-  .themes { display: grid; grid-template-columns: repeat(6, 1fr); gap: 12px; }
-  .theme {
-    aspect-ratio: 1.3; border-radius: 16px; border: 1px solid var(--border); position: relative; overflow: hidden;
-    display: flex; align-items: flex-end; padding: 10px; font-size: 12px; font-weight: 700;
-    transition: transform .2s ease;
+  /* Внутренность стартовой страницы в превью */
+  .viewport {
+    position: relative; isolation: isolate; overflow: hidden;
+    min-height: 310px;
+    padding: clamp(24px, 4.5vw, 48px);
+    display: grid; align-content: center;
+    background:
+      radial-gradient(ellipse at 80% 75%, color-mix(in srgb, var(--accent2) 12%, transparent), transparent 55%),
+      linear-gradient(110deg, var(--surface) 27%, var(--bg-grad) 100%);
   }
-  .theme:hover { transform: translateY(-3px) scale(1.02); }
-  .theme::before {
-    content: ""; position: absolute; left: 10px; right: 10px; top: 10px; height: 14px; border-radius: 6px;
-    background: rgba(255,255,255,0.12);
+  .viewport::before {
+    content: ""; position: absolute; inset: 0; pointer-events: none;
+    background-image: radial-gradient(color-mix(in srgb, var(--accent) 18%, transparent) .8px, transparent 1px);
+    background-size: 15px 15px;
+    mask-image: linear-gradient(100deg, transparent 36%, #0009);
   }
-  .theme.custom { background: conic-gradient(from 180deg, #ff5f6d, #ffc371, #00f5a0, #00d9f5, #667eea, #f953c6, #ff5f6d); color: #fff; text-shadow: 0 1px 4px rgba(0,0,0,0.6); }
+  .vp-left { position: relative; z-index: 1; max-width: 440px; }
+  .vp-title { font-size: clamp(22px, 3vw, 34px); font-weight: 650; letter-spacing: -.04em; line-height: 1.1; margin: 10px 0 16px; }
+  .vp-search {
+    height: 44px; padding: 5px 5px 5px 14px; border-radius: 10px;
+    border: 1px solid var(--border); background: var(--bg);
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 13px; color: var(--muted);
+  }
+  .vp-search-btn {
+    padding: 6px 12px; border-radius: 7px; background: var(--accent); color: var(--ink);
+    font-size: 12px; font-weight: 650;
+  }
+  .vp-hint { margin-top: 12px; font-family: var(--mono); font-size: 11.5px; color: var(--muted); }
 
-  /* Скачать */
-  .download {
-    text-align: center; padding: 60px 30px; border-radius: 30px;
-    background: radial-gradient(600px 300px at 50% 0%, rgba(88,196,246,0.18), transparent 70%), var(--surface);
-    border: 1px solid var(--border);
+  /* Та самая планета из startpage.html */
+  .lens {
+    position: absolute; z-index: 1;
+    top: 50%; right: 4%; width: min(34vw, 290px); aspect-ratio: 1;
+    translate: 0 -50%;
+    padding: 0; border: 0; border-radius: 50%; background: transparent;
+    background-image: radial-gradient(closest-side, color-mix(in srgb, var(--accent) 17%, transparent), transparent);
+    touch-action: pan-y; user-select: none; cursor: grab;
   }
-  .download h2 { font-size: clamp(28px, 4vw, 44px); font-weight: 800; margin-bottom: 12px; }
-  .download p { color: var(--muted); max-width: 560px; margin: 0 auto 28px; }
-  .req { margin-top: 22px; font-size: 13px; color: var(--muted); }
-
-  /* Шаги */
-  .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin-top: 36px; text-align: left; }
-  .step { padding: 20px; border-radius: 16px; background: var(--bg2); border: 1px solid var(--border); }
-  .step-n {
-    width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; font-size: 14px;
-    background: linear-gradient(135deg, var(--a1), var(--a2)); color: #fff; margin-bottom: 10px;
+  .lens:active { cursor: grabbing; }
+  .sphere {
+    position: absolute; inset: 18%; border-radius: 50%; overflow: hidden; isolation: isolate;
+    border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+    background:
+      radial-gradient(ellipse at 25% 19%, #fff8, transparent 26%),
+      radial-gradient(ellipse at 28% 22%, transparent 20%, #07120c4d 55%, #09140ef2 89%),
+      linear-gradient(140deg, var(--accent), var(--accent2) 53%, #17271d);
+    box-shadow: inset -4px -3px 8px #0005, 0 18px 24px #070d0938;
   }
-  .step p { margin: 0; color: var(--muted); font-size: 14px; }
-
-  /* FAQ */
-  .faq { max-width: 800px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
-  details {
-    border-radius: 16px; background: var(--surface); border: 1px solid var(--border); padding: 18px 22px;
+  .surface {
+    position: absolute; inset: 0 auto 0 0; width: 200%;
+    background-image: url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAACQCAYAAADnY7WRAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAEVaSURBVHhe7Z1reyTLcpX9jfsdYQw6Rja2wWBzORiMzf//Xzyv0DusWYrMqupujTT77A/r2TPdVZmRcVkZGZE9+/eeXp7/zxv+99PL8189vTz/l6eX5z9/enn+k6eX55enl+ffPL08/9unl+d/8/Ty/AcB/p7gmVvRYz0KPc+t6HFF6mPSDe8+v+nwD59env/d08vzHz29PP/7p5fnP316ef4Pb7r+z08vz3/xpvv/9vTy/Nunl+f/8WaP//X08vzXb8BGf/OGvw1ow49EzieUBbkAMiLv/3yTnTWwFtbE2v7yba3/8enl+c/efAx9oBf0hM5+/+nl+enp5flfPL08/7Onl+d/+vTy/I+fXp7/0dPL8z98enn+B08vz3//DX8v8HcX+DsPQo/7KPQ8V5DjqAf0go7QFXr7508vz//qzRfRNbr/r282+pvfe3M8HPGP35xUQ0wOfUtg9btHwbObd4V+b4V+L9FyX0GPdSRXztkEAelKEgQIgYJ9MNx/CrIgmAgqjEmA/fe3YJM8JBCAsRME6QqSTcMgT0gAVwgpyUPSQCbkZQ2sh/WxVtYtSaAf9IX+cOh/+ebcE0FIEkkQP4IkPgIt6y7YIUzIEx3hS2wy6BKfQM/ahv/y999CADrw5KBXAuOM868cX6eHhDA4guv4Oj9gtwT+HfA9z/IO7xI4jOPOwvjMw3wta8vXa79FD40eZzd3y+AYyD4RReqNdUsa6EIdTnpMXTYIvAkQTwLHEpCRhJSklMQkIUlAmdGsiMPPmygYl/lWJPGv30iCLOKIJK4QxYQO2B363RVSFmXMQGc9rM2dHT/A3tgFfaNf9Koe+TO6Q2/ojGfR128ggHb6duAJO2fOcXBYnNXAxlgIgPFMdXWII2c4g1t2F2RDgWY/ub4OzNbVFZ01eoyVPlfod3JsCUPSaLDWHbDZVUhISUySkwSFvpvgJaM8BmEniUPSaMKYbJ82513G2REFejSbyCPHPynCSNJI4pjQZNLfJxzPOZjPAIe4kAv5kBO7ITt6Yz2sDd3kzg4MdvRndo/usVH696sfmQHs0I7WTqjDGegYF4OieIRAGAzTRmuDZZB6VmSh7vjuYgmdJ1Njz9GMxZg6z+Q4ygABoczcWVA0ipvIoYNxCsgOyivocRo991X0eD8SvdaJrDLLyQzHI1GSBvaSMNLeK7JYZRW9QVinYF5k0A+6Jka2Qd0CEKwT/J5n1T9juEF65GM+1oUMyOIGqf/mOvg7fovsPIsulJcxW87R9hMB5APTixnsTMjEKzbiz3xmcLEwFNtMbMpm8Qf2k41l5B18jnd4lzEYizEZG7lRCEZU0RgZspCkJtknJbuTnCGG75T9htb3VfR4Z9By/YzoNamP6XiUpNHF1iQMM4zpSJLB1uShb1gL4V3RNZWsq/g87x7Nw/edzRg/rIn1daC3rVc6+wYIYOUovmDg4PQokaAhIDpgWJjnDNkIQ2AcgpCAPHMem9KoW9CpVqZZkoZEgXzImevEUVB8n6fcPTSMXZOVUdqRJ8OMxrkDPfYvEa3THfI9dTQRhxlH1lIy48hMs4uwZp0r+AzP2xEx22Bsa1l5LNWXcpOZ1t66yXXu8JoB5AC5uyMQAiJ8B4HnDIsKCM17jMGuS6ATZLvWTRc+Gl1AuYIeq9FEIQnlGcwiC2tibUcEaLYgKXiMmEjhrBHPGvJXvNfbGbQNjtDvi5blCP3+GVn6+avz9ruv40IAMB5MZ2EB584zu2k8jg0h4NSwE4N0sJ8J9A7Wz0TLluSQ2YPEwBGDwgwZAwHNTsHucJYUdpnC5ARttFuN/yuuoXX9GWiZrqDHmvyKzf4PIYB2WoKfcxFkgMPirDxMEYNdkd0xg/2jAr3Hu4oe7yp6vM4YsvcKKaBYUkkyhazSNpl6fLBKmzWRM6RwRAyPcKCPRsv6KPQ8v1T0usXkJzz/Guyx2X/LZCGATuV5kJdxapwbJ880fgr4Dp4jdHB1kHWKfgX9fsv6SLmbFKwv9O0rj1NTTcFiz1RobFLQ+G3oNvrPgJb7R6HleCQ6UBv9/Fn0Gqb1MH52FQh0Nhf8jvjuzeh1s4cASGc/KthXAZOBnb1QU22LdFb1rewDZG343dQ92BUcp/VdXee0Pte1uqFlloBhuk1qBdijg6RgpjDdW0jnagc5QjvbCv3ePeixRQcMsFjXwNl36OcTPceZ4Ow1PBo9X66/C5W22/teDZuIG8zuKIovcXx9vQj00cGewbC76MBiWaStOheIsFl9tQKb4LO8N8B7vG8P12BhHo4yu2ukK12c1Ue/k2QnITDvUS1h6jxkS5I1s9auHNurbmdvB2sHvIIeq502A9eA1IGz2p79/elyEPbsyntW37MCf1SJ7+d836q8lfn0J31KvwLIlvdSkFmwhiP4rOvsDkOuD7mxt63KVZty8g87cegY/WM3O3HfCvQQwBXnnpy8d/Xc+bLVhgAIYqvN9ARhsx+bi+yFXoHvm2KrHJSal31QEM6JA0NG1jnOZENn9TbpS0LAEOoJciJ4vPGFEVfpW66N7/vmG/rVKQky1umFFgORdUsYR/DZKZCnYM5AzgA2aJE3nbv75Ffs77Np81vRY12R41a07OhAn50uKkn8XlTDPvjvanNbZr0QQDtrY+W8BntXyHViBMMRLDh4q0kDtwJy4S6ad2RvmTpZuneF7MvqYIzVxJJz85lBxHvTHYZHH5FWOu06gsRJ0Jkl2Jr14tVOl+1ArC970NMOt4I71KoPngGtzg3qSe/t/C2zpKbtlVlyy775RHBNbkdHgEYfG1ZkmIR4BpNcZmjY2puFXozziLu6prw61rZfjv6ZBNAPdrDnJRqd0xQ27w24Y3V3QSP3jpVGhTBMZ3fGTOX1Z2mUvtiBw7gj4bwdSCkvf8cZrdazPsbCWKv256T4Dv4JK71P2RTOgbOwPtaFXKzHTCqvjp4JOgNP8G4iv/P53LF67LZ3knoGNfpHbuxh0dNjDHY0KHa3RL0Jin4MCgNDGCAT9O1HoMdu9PM7ZBA3Ok6v+tp3gAA60BE2z+qrCzEwcla1O3gM9Ey529AGdbLgI86ojT6nShysR4KQHJAVmbs4B/g7nxNsPPtaSIkW6UcTAkgiJhC0D+tEFmsoFog8ZvV5slPuKbiTJJIsJIfMMDKwk9RNVbMWk4FtympQdyBPAdRBMen5q6Jt/aPQcrwCAsiCnOm7u0umnFNA8GeDwgojrD61sTrIO0hXAftI9Dw9H/IlMZCRoIMkBYIgic4sAYdnzR9NCCBJwQCRtJMYzNJYG/onAK0irwpvpvt9NMi0uzO1tDFzZXDfmr62nia0nn7X0PpopC5zg/9WkIcADHLYe9VG6EC3ymjajiNMgd6B1gE3oc9ij0TPlWgZlZP3WBPrY50W59BBF+ckBHRJ8ECivAsheGToGsItDt2GTmOnob8z9tBezbYqZOEPqCb4vUHtrr0K7nsDvNf8KPQ8n4nWxxlkJtR2Xtm6NwPiFOL+Ewigg9xqOU7cqXuzvUHVgfOZQX4PWs5pbXzmbmqWgI6SEDJDyCMDBMI8BFQWFTNA2knagVfo91ZONjlPO9GEfjYD+7MCvMdstDwt72rtHkEMJmHNIUGQrSBBruAdF0GgiiRmSTh/UowfTUdZOzDT8c+j37cNHgKYijCrs3kHwy7QO7gegZ5jh373VvS40/p5biKEPjJADpAERyV0jq55HyM3IayCqIPgDHqMCR0sK/R7O7Qct6DHbFk7oI92QQIpj0UZQHk0ymORHZDsfkx3EQg0QabcIAgb+EMCn7GLYsBO9ZozRVhrOG7sXYT9i/w5cDt2O/mEDpZb0GPu0HLt0O+u0PKcQY/R8/KMhOCRAafweJUZF06AU/EcjsgYV9qOjwq0xEeP3+j5VkGeAW5w25GyO2IhlEB2J0S/tiotghpMZ4PIQOoiqIVQuxyJDnaLpROSPCQUW6BA0skWuG3crtHsWqO5sb/79wAa7fi3osddBc8R+t0j9PsT+h3Ra9ih3+3xPTJkuxSj4zw6IP/Fqfic79mFJITOEI4I4UcE7VW0fKtANyV3F88gZ+dG31ML1BS3C9XqlgC2HcmzBJr3C2xH3nJ5Cts22j+uoH3pDNqnz+D1XQigBbgFLVCjJ38nyBscz9QM2NMHefPMlK3hdzzbzPcd+x3I12tI+Y6wWzufWVS004IT4pQ46EQIZgish/FJY0lpbZtNpLAiho8iiB5/F+S9m0+Bjo5Y7+oyWQa5Ab6qX1mo1h+u+MEK7RtfGe2f33BEAD3QhFZMo4UwuA3s3dmrz12et1ZnrU6jTJ1keXvTOoX9aUniqObRa8917bDSl+9n2op8yDwRgjUEi4o8j+yM06SQrTaDLgPxDEmcQY+XQX4m0Fk/a3Dtu3sY6oDveAY9GeR51wB97uy4s+dV2/7UmI4AraQVJkV1cHfPGUMZ2BjaCqVnMwzbBQ/PYX0+u4I8y3mG88xmKujllSyI9m4x6af1907JA1b69n0JITMEjwxZVDRLgCxYA/KjZwKBMRgzL9scteumyn4jnzW4p8Kbd0u8pJRZj6m7rWcr07mu3NFZm/dLeN9C9c4uk23O2uce9HxfGk0AuRDPMwZ0BrUthw5sWw8ws0UXDGhV80xQa/wMVgstXVzpQorwe0nFaupu/iQIz4kSA2vr+w4a+8jp2kEm5PM9lrZgXubnKGCXYRU8rIE1owuDZ7qz4Xx999xef6NbU7ynnMho4bMLcJCsxbcuvPWuzvPom3VO+m4d3arzCT1Oo+e9FT3uCv3ePeixX2Eb0DbHLuU2sK4E1RRcGdAGsW2JVUFmVdUUSVBCouIdyYrxGLeJSpIymNpB+YzvWDvP8y7jeDditxu10tvpJuycwDEyS5AUdufkXstK/1ldbugj6R+ZwTXJ99wGehNT3zGZ9Djp8qw+J72u9Ntz+e6U3bZ/4au7m5XqL2Mt0d+3HRxPMEeDuVfI517HyItAOxjcOtAUzO7Mnr87oBHAFsVUkNEYq19DeVmiL1P05Yu+gJGXLNy9vFDBnKudC/nduXqXBfw9U1TeyV3rowihx3NMnkOXzN1rwQ5mZFM21va+iiZ4yUU/MNCzGLcjzVv1dFZfqTPtb4al3vBZglKSy03irO4ybjJ2zqLfFz3PzYAAmiUMVIHRehfunbgLLyh4F8gZuJ5JPZfm2XQ6o956Vs3zap5ZLUxJFkfn1qPUGycxS+Adz6ytn3sdvd+bHDydXHLIuoy7VR7f3N3d4RN+3pmCO08WVg3yoxrKPTo40kOOZ8aUx6g8nrQ9tSmfSWpmS7mx5aaWBeXVuomLI6zWsDuWZ0aSWYmZidmJeI11CKCvNp6FwZOBOwVwB2EHquhK8g5did6h321MpNFVa8hBYsAYGEBHwhFwCp0oGRrn8Szu2TaPDe0cbfR7g2Ea+2iOdLIVfGY1d881zTnNfYR+t8dWfjM6nN5sDhtMRdQ8lthVsJDKOIxLULKJsYG5eRkDtxRT2wdX/rhDx1VvcPpwImP2tWCbPwf+SHRQfmW07KnwJgYcwmxBUoBZ2R1tZbXDWUv46GPDLnAaHai3oMdstExH6PenuaZgzwwtyTizM0gbvbNrMgYB7u1LAtugzkBuv2i/mdB3JR6BnuNWvK4DAugJzqAHS/SzPxt6Pe+UtiAGSYFjhJkCzmkrj91lcszOEiyK5Tl5FwT3BNkKPe4K/d6t6HEncuE503j0QzZle7R1SrDnfQlswLsZ6Ngrg3wX3O0jvxjcSgC/q2jHaGJYkYKZAo7MTo8Du1vhqFmxz7SULCI7DkeksCKGRwbrrWh5dvLzvDWLvjfQWRV/dmdHp+jJYPdilDt67+aPCPL2hSN0JrFCv3cVLecICKBfnPDuxV/xHVpfII25IoX+9xOzntCkoKN7VrUA5fFhVXRqdACu0AE8od9ZoWVIOTLYs64iOebu7hGKTIrd3zSecXa/l2jbtP1W6Pcmu/aZPM/e387aiw7VDlkkz5rbrs6W8nRWM5ILBHDLAJNSfyloJ7gHPXY7z0QKnSkQ6Hl86JrCVMRix7TYaFU6yWEXmI9CzsO8ntetxEN4ZDZkOKsiap7bO5VHV57XO42/as+VnTK4tRNzZlEYWVifa0PGvBxnv7/v1gCvrSf8zq7L1HGxO2fHJW2MvpHJ7lt33r4rXkIAt7y4YqCJRCY0mXwVtCOs0A50BT3W5HDuIuls2AY7YXDbWKuWpKmxAWRP3vaVTmRrt1u6trG66i/yu25H2YLKILCf7j2EDnSJzItWVuIZEzI5u7u3ries9J67N3q3lsP8FnjNTuwquBZ79ql/12X2xvq8JwGo+6zgM77D+84xzeNczsO7yIY+vXTVtn+1OwTgS0zsCytnmW5r4Zj2+/MKaV7ayVSmW4id2nwEkqxWxLUiryaJdrpGO9xZ9Dg53+SgEkP/O459X8FLP5PjtNP0pS58oXcowXeA53ie93YXjJyLeQx070oQXPhUBjtr7GBv3bcOJ7ROU5f4nXpkbojsTNaV68gAyx06780kwSbJHsHns8dvf1+CZT7vcCAzekUmbbIlKAigbzktH16QBe8nw3jrz8tDqQB3FtNRScS0MS9D4NgJCOYMcKAJ3mNvkmqi6nNXk8hEFmcJop3zDHoMHVlnXpGDx4lMUTP19iIMtksf2O1AiWlHkzgYD2fEKbtWgSz21dG9afxHBHsGPHNg2wx26y7IO90RYF1mTxZjece1MMaPPlo1+qjlccvsTPLIrOwbYUAAPsiCfBCDtZPIKjuWV3GrnSV3ld05B+A4yOAtM4FsCRY1wVtQgnXJyJLSxMxdTMsMRyJZHY2SJFYE0cF81rkn9Djp+CuCyKIUa/D2Y16R1rF0pk77/SwJXD1NOkr9pG5WOul1rtDr7t3dNB45sTk+hc+tOgn45arr0pvVKggnGJj3osddoeWbZGW8ZwigH3j3ULEJikQ5kgRBu9pJkigmsmjSkDhWu4xkkmCuCZBVA9mEKWwS0o6UJCKLL+ih23LWUMwyVgEwBcEUCFeCYUKPlcHSSMJK4jiDfq/HfsTaJvmV0cwHnWMDbIKPYjvsi9/of/wXv+Fz711gzz7armIi0QH6FdEyJ/4AAtg91EpoZfBuEkRmEQRKZhKeUSSKPKeYdnbKmcSwI5BHo+dNQsqMJlPe6RjkEUjnQmemvzuCmAKpg+eWIDpCj30retyryLE62PPsjh7RKUSMvvEvbIKdtKW7exYX8dFVsHcMdECdRY/zUeh5L0ECOEJPKpoYWom8mylkFzQsZkgU/ijlqHWSu3fu6r3jSzArdDaRmcZESGeyGQmkCcOaiQXWbteZSaA/swhSWI8Zt2YQjwjIj0DLeBTsdkLc3dGfZ/fc3dE5voDf5O6+SuNvDaaOhR53Qj/fc/dnjR5vQr+T478DBLB94AA9yVlhe84kiayAQhZdAbUKKnlIICLrBQnrCRMgnoa1CMhIQpKUmpgkpa6ISyISRxNFkgXP8l4W0ezCuGuhF/SFDieSsE3WmUQTxY4sPgo9fx4xrE1MdyEs1KFn9IOucndHz57dLTbmsWzyu/a/Hfqd9mXH1Y+nbNgjs37YG90E/c56mPWvPoKualc7Wb+hawC92LNKmtDjJFqoCf3OJIvEkQRyBZLNGVgoFElOElS3adLoaXDbNbuayRmiYIwmCo8cU11iVbzsAubufL9CvuNYjm3h0e6EBUfkQ7fIjK5YB6QKiea5PYO9z+7YAFvqcysfat+Z0P42jcVzzIeOkRudIwuyYwtsivxtz8mmtyCPpYy/yy71h6mY+bo+CEAFrlKkVuQVha7QYzV6/q+AlvEIveYmKUmlMxyMlqSRhJGdGALkiCx0kM4sGNPCJoFnl2Rq17bTNHptrmkqFhsgyGKApPzKzXc8AxnwHvo4KtRNcu3Qz/dYrkuCwi7sxAQYa0CnLT9Q7zudG5xTd6oz3VUtrf1hksUjkfqUIL61ZiEABGUgBmUC06hm1lbSpPQzij9Cj3cFLd/Phl6POmni6DqKmQaGJWC6K5OkcXZX8vvccVbI53qcHM8MRoecjjpmMDvfW+lph36nxzPY0StyEAtepupshD/zGXr1joAkhW0Yi3Fti65u1QozpYbfey8lW7eZSTEXc6I3ZMAfkF/CncjqlRwgAHeS3eIwTherVOqRE5810FX0HL9EtG53yPfUUe7Mq4xjOq5MZ1RrHxPy3OqZ1ezCnY75mPfKmbX1kWs7wkqPjsH86AIdICvrYCPMoiIgNgigrDOwDmTPC027bs5Ugzlbi+nnu46Sxy+PXZKFJMG6kfcduUEAfuEZzGJLMsYrW5QirpDCvcb8Ff8Prb8zaDucQY9xFT3eCv2e6HUfYTc3n+XuPvl5BrtFRZ4hWCAJxqCOYqB3kJ8N6O6E3IMee0UaEkSSg12V3/fXgH7hzSkWPFVgU1mSQqdBkMJUdGjD7BzgFif4FdfROv9I9Ny3oMec/Inn3N3xRbIRUuFO5fVfPmf3x3chCN432G2/5m6+CvQO0K+AljHJ4ZUY/PcAppSiSQHFoCAURbCbLuXxoQs41hQ8G50hhSNieKRDPQIt149Cy/FLQK8RtG9koPe53SLdyjfZxNis8Et8EqIgjWc3NIVnQ9wFewfZFXQw3ose/wpex4AA3n34himFyEsZGALleynD9s3u6GCLYkcKK6NfIYfPQMv5FdAyfiW0rJPcBvnUdmMTIpjb5zrYTeV5n7E5E+PDBnun8fcEWAdoxlEiawN9jm/0cylrouc9JX8TwIRpMZklWGygGomxMBJZgky8KzJOpGChaCoSHTnOZ6IdXAdOWJTTqRMQ4T3o8XIu9Xi02zZ6jWfQY0y6cP3IPbUN7WZkX739KDNOu1jeDWBcZLkS7KcCZoiJDvIMaI/XVvK7iu+PsPwla/8CNn+E5o+s8gp5/xAtSWNHDt/W4hHg1sVPhNDHBow7FV6asZMUsjWUxLDqUR85dDvpGYddOW4Grw58trqelXWIj3WCvFEIzl5znpDvOI7jMgdgPn/0BKZqvhV90TclGz7nu7nGvjGJnEeXn/i7fjG1qtE1NjDQ88z+I4J9CnKC0l9XetEJfzF7wSeyXWtPX3ton7SV9vIuAe/xvvU226bMw3zMmzdEm/y+0wkEsFNUK2PCkXI8NtiOIGgIEIszeV5716d8+05iQBFmDH2hwjaTRGFg2nZaIZ/jvQzkKZizTaaTazyDFnm77+762tEbPuM7gDEA4yWY4wz6PccTOVfLegta9pTXCzLoCp3p2OnUdpYgXW8yuvPllefRqW/w4cmXd/5soOvTEFHWITyesE7Wa/aiftrmk/2PnvNZdZxxgk8iB/JsiRICWFU8J4W2wiacVWAeGwg6+5NJCp0pTItOh5IkeldzV5rgrpe7lZdoMqDdsTKoV4bKQDAAeJ9x0vGZMxkdgiEAMuM50zff/UMqO+R7/jsAZ7KjXdaVMnUaawqLv00XY9y9V8E9+eQV3zzy08lXvb7MOsxo7S54zJ2y2vRVyU/7t5/qo5lxJdJX9dHMpowVfbLn5/sszFsTef0tgB+yKM9OU1V0Un4rdcKkaA1r+uSxASfBcSQFFb1j1A6+DkKVsEM+e2bMNKoEpFGR1QwFRXexkyBxVzu6JYZuOigS6vGroQN2hw7kCe1TV9BjtQ/m0TV/dYit+t4AwYbdpyDj88xUM6vRDyZS73pNHjnz2JnHz8xezVazfsLcyCA5TTJDGH8FAeSHPMhLDMBgCIvDdjEljXzVUDuDJPNKCnmeMtXyLGUa3oyYu/WU8jY6RfUs7W7t0WM6f6Ej5MJYkCeyZmDvdrjdLte6vYrW+y8VvW6QOuxAzww077xMNwJ7V+9A9zja53HJvjOlzrAehc7OJAoJwnjBf/FlfJv1/Q0EwAL8MJlCluBzFvqjCaFJoQst/asyFp6Lns7vFuSEn1lH4Pm+suqujaIN7v5lXe/WR8Hda76qs18qWhcTWpcZ4JOfmFXiH9gUOxvoBPGUvuv7WXwkeLJGwVi7Y1kjg/Sj0HP23BIDcYyv/5lXgXF0U+5mwR0hoAQm8MjwiBrC5Agrg7fR2Wm73SJZ2HZp+F2fS3vn7t1bOa4EeK/zEeg5bkHL/6OQOmy7atu2r7bNDQAfxI/xRwjcVNggN3XvY2MHOhshgT79MCkDvQOsA21Cp/YfhZ53RQ6vn0//HgCDuJNOaVESgkcGlGYNAbbFOI8qKh45+pFTpUMdod+dgrvX0Gi5b0GPeXa9q+AxgJIkDSYDSkiESZyNJtGEPWthjzv73Fl01OfyfGsnxgzO7gvZKr7oke+oJpTn8wxyz+fZYj4b6B1YPzrAb0XL+7o+CODdhwMhyK5JCNORAYLgzIyheJb3MDjO9GhCOBswj0bPfQt6TDEFdgZ0prfuggQdwUVAYa/M6LI4ZPvSarJdj+w92/Ww82E9JYGNG9ZQJnS9ZVeAzeBt+AzvWLexsr4qwmaAW4i1XpNB0UH+owK9x76KHu8yIID+sCdppfCM5wir9DgShsAwGgxD4TAYhWdwRpzzStvxUQH3Wei17ILcALcabYrr+RXnRYd5FdadcNcKOgoiA8niZxZAbVmBvpiSwP4TIJmELVfbXtn6wkeA9zus0Uz1mVUlffLhDuyjAH9IYA1jrtByXUGPNaHl+g4TATR6wBaAZyQEe/k4CQ6FoyUh4Fw4DEaWEMgQcHZrCBYVd6TwlYih5VoFujv5qkiFLrIOk63P14rtENieYd0J7Vp0x6IvS2UA5R0D0T4w+cGj0E59D3rsFXptt6LHTbRsE/qdW9BjNvp58bqGPgL0Aif0QD0Zz+BU3UOdCCEzBBie9xjHLoNZQhbeMrA66B5NED1mo4O8d/OjQDd7sl+7qkYT4BCBwe35NSvS97ae2q5fFe2PH4meO9H6a7S8kqt1DmyGH1jvyJun1j4Sfp6ZUJP5KhNq2b7JNxUBryq73+nxPJNanYUQbL80IeDo3kNg5+IdFsVYBJB99eypZ/EuA/IsUUzo96cgPwp0dJN1E9Zkur4KdHTCM5ACmZRnWM+vGnfS9cqGjbbf7xpaHyu0Xlc6ZswMbgN7KmJ2DYbNL+svUw0m4XcezTyO4S/WPqbLR1OB83WNEIBFkWnRrZRW5oR+p8eTEMwQvIcwBYZZAgtGYSgRhaJgxmFMagr25Y9ad2fg8xncWXhjHubL9hPyoOzxskWl7RId39t2yv5yB3rbZLLLWdtcQY//s6J1d4R8Fz30zr0Kbi+lWVg1mC2cWhDNwmf6xb3o2g7zdnG0Ox9/CAFcdcBW0BF2BnGMLCpevaRhEGXvNndM5/RueralGraolE2yYrwswDEfhr7SY5529STf1k3r+qy+Gz1Go+fcod/9qmgdGMQG8ioNN6ixMzGRgd3tRwuvHdgdmBmcGaBZeM1dPQuuXWydOja8vyKZSQaesV70+j8HPXJU0wedaecUrfgJbaweS4OZJWRRLHfWJoZmQRWsclOhXaX275mSTUaemNv5kpCQNQnpig6v6HKl02mOnkc9ZzB4FsXu3p4kENg58AnTVwMi9dZOukI79aprkB0DYedghXx2sm3adxVAHURt7/S1yd+yGMt8WZC1NWl6PhVlJagkrSMCS5tpLzcp5DATebdRQQBHuyzK0qFNv5n8jDO3o044clw/d/EsmgUjC4v1cggLRfEZtLLuzpAT2rjZc9a4zMncnrc68zijnyt6uqIrns3sRefI7KUdY0Vwk07Ui7pRP2fhO86bcPy2XaPlO0K/v1qLgZybh7uyJGVA26rEFw3mPG9ro/zxV95A9eZp3j71GLtDPts3Xr181fdCcjNFfsjptxCAqTcL2qXeKArlmCXwPE6Vx4bJMdtp26kn9Ds95uTskkMzYhZg3MV6t8jdxUIK70wttFXFveWb1n52/ZMOprF5zuMT67Wmgn2w02RHbSnB4+QSGus3c5kKSMrRxylv/fWtwAnTLcHVDcG0rzZG91P6bvbSYB0iP/ed3IFzF24SzzWvAjkD2NpR16JW9SgLzLdgqmFN9au8Ps26fgMBZPWaL1g0ikBhnsdxJoIfx0lGxYnYFXEgnAcHRLm83wpcBUU7/g79bo/d2M2TaVUG82quHns1z2q+HfrdaexkcgI0W4gr25jBYUOeP1NATYfdOWd3SB6BnmPl5O3sXbhdwYBo9HOJHr9leIR+ugt1FT1eYtLhN4KAAPJLv/A2mtVunJSgNlPA8dg5SJlWWQJOl8eGK2fgDpAj9PsTes4z6DEmtCxH6PenOXluCvaVzgn0JGH0zRjYDhuu7lS0o7ZjNfqexEej578XHRxX0eM9Gr3+M+gxjvDdmiCA1ZdHpMAugqPZ28cBTTl7J1plCVdI4ZZg+2y0/NMaeS7TeAue7Ny9sxvsnN9I9XkeoiA9NdDZ0TLIdw7czvQrfvn4zgcggOWXF0nBW24EN2dnnHiVnrKL2Qe34zCRwipoJnTw/Si0HDu5eR4dWciUPNFD34Pgv+gOIuAZMgGCnbHQtxeipmB/RJC3HzS+20kehJ7jCC3zr7iIJoAVWvFAo+URYiIFAlpS2NUTIAUzBbsOFhnPEMMRQXwEeu6cH1mza5EFuimVN1Pie9bOuhmDc7o/nnpUsLct055t0+/OjG+wEt0V6FXBrz/3Z8VdBbfKnWfz6eyd59omkUkvZ9F6+sXjLAFMaOWByYF0nM4UcPA8PvQOaMorMVjMsvXmxaVVVX4VoPciA9wgt91GoHtmh8RcVwe7qby7O2vp3V3nvyfYr9ini8GsMY8mthH7xlv31O2rr8D3PLtrsTGHPXM7MNliRTar8sjblXhJ5B4CuZdMviq+85GuAYwPXUSPlYrU6dxR0ulw/swWOoAyYzCIupWFE/Fe3ofGgWxpTS2fCX5vi8l2UrYVcVTvH9hPbwLLarw1EMZgXJz4kbv7pHedPI9szMe8zM9aWVfqm7WQofVack3qvvvmGdwGuMjPkyS8F8B4jAumeae5tT0k4gWs6W6G2SM+ZivPTGRFHN0BSAJpEvlsNGHt8J2fQAD9wLuHLjriCj1Ozscikhh0VDMGjGdrEuN6bs5e9+Q4/L2dxsso6bQNHbOd0/F6Dr7nWYkIR0ROHBDnw/EgOYOdNd4T7K3P1CM6dEdXfwb6rpvQ6yCoeNa7Ae7GkqlEytisUXR7dQWfT9KdCLev5Jp55KWvlf1zXU0YbhZJGH33QdKY7gBIHn2MyaNMH2keBQlqQpLWIXFBAA7YL+wYpoP5rNNO6HHaoSdyyEsNEgROhPEwIs7qdUh2acjCVHUK8gm5o/FeZhh9DMFZ2FFtu2WgH+3sZ3S30g3jqhP0Yc0FHSCjnZmp3sK60IsBnkcqA/nW41TWSSb080fIdy2kgiQOSIM1pO0lCzM0yXxF5FN2Mdl+dUmsSVE5j46mXoBawYtSE/K3LF1zyVpLZjrfsh1/DpznqWS3TouSJD6bHJogkiSQF7mzUGVRKm+fqeDJGKlg9bJKF1c6adl7fStM62Vcd3dkQCacCafDGXFQCAsH1qlxaMhsupeR5+nJKTvwGjr1R6DnmtCytsyOlUThBpH1jNwg3Bg8ck5EkWTRmWWShrWN/L0Dc+XNU+YXkJZAtgY2bkB2gjVJSGZqYEdOr/8giMI4cad67ggoNYkCkjAYOhCmYJgC4kpQTOixpsBpZGZzBT3Oaj1X19TvKqOElud2jJa7O06ng+bOjrPlzT/T2SlwOrAyeH4WtPxXSMLjCIHRmcREEtYwzhwPGz6TBCKJJBh3Qmepma0m8jhr3SVJSWL6S38NeIbROg3KQkuTBM66I4gpqDoQbgmms+g5jtDv34oeNwnJ3d2zO46KXtExOscGeW53d7eT4F2K3NlXjn9rkHeA/Si0HFfR44nWT+uJd5MgMotoksjjpjWKLHhKGEkaIokh0QTyaPwtBKBAKdSREEkaFo5YqETRPyyRJFAmCs6zsun0rRnEo4P0HrRMBnlmH+7sGex5dmfnxon67I6e0bGXp45291sDqIOkx23s5smiX5+HV/P1+I1+fjX3WfQ4Z+TIOV1Xk4SFTInCYib2lTAgdmLFI4LkASB2kd2U7qg0cvfPepfIzOGvIQDPHQrVgilU93sd7CgFmogiq7BnSIJMYjpzr4jiDGE8Aj2fsnQ9gkAnI7L95s5uKt9nd3SGrjy74zw4k/ppB23nbSef0O8cOTkOPhXcdOrJb9KhM/X0XOyZ2POwR9CsyFuvOFuY7HVd0Umjx0j0vCsZHEsdJlGoz+x+SBzCM71n/ETWACZ0zUBYV/hzCCCFSiigQiJgM5tCOOgqFeoz00QWK6JgHJwEJ2Mu5tYpUCwKzwLmVKjrImYWM88g3zGoLTRmkZEARx6Mjd6QFd0gv4GeaTwwlUdPZ8/u7YztuI1+fhqL5wxybIxtkQXZsQHydSW9yT5tmVliI7/vd/N9j6MeRc0u+wiaRc1JX73WK7pbocdZ6XeFfmcnT2dROxjPp2AXYIcWsDEJmqSSBNIp0dSqw9DpaDrM5CRNGLwraXgMYQ4rphY3uzIqmvyanSW9lN1WUwZIy6wzIycyIh/vurPvgr1t0M4xIZ+fxsFGrJN1GejoC92xhg5wdc3aPOpJzO7cjIN+Wre9sbRPTHplXPSqP2Sm2T6QesUOU1aZum2dtH6v6HmFHmtCy/ApgABasAnvXrwDPbZKkzjaQY4KLvdWZm9F7nAWTafgwKmRPzsq6SRndLNDv9Pj8QxzMj9yEGAEl4GVQcV6DPImKWRnLIu80/HMTGvKtib47K5121kVQY0voFvWIfFOpOVa8BH8hbVDDJMt2k8ne5y1yQ493j1oeXfod19xlgA+Gi3sCvlOKjXJowlkOrLkscUz7Ap879mJ99zpzCRyp0MGZElD9xp6HdN6dljpzc8MlDx+EAAd7B49+I5neBZ98T5B7s1Fuzh5ZPqIukuP0zWVrKvkZTAJAt1LDhBX1laSGFy3mRhEwjuflS3s0PM8HBBAT/oV8E7QE2hDfRZarkSv8wi79TmeuzvEhDPj1O347obslgQ7Dg9x8b4t2w70DvAOWNGdkEei55rIoouu3pvo35dA5GQB6GAiQ/TTpDAdz1a2mND2/HL4qgTwEWjj3Ise/x702JOD8RyOiEPimDuHJvhN48liCAB2doqlBrtpeu/mHWwdlF8JLWuSw67lii6aFI6Ks1czhZ+CGCYCaGG/AlrGnwm9FtHOkoGeRTqOG7tgz1Se1JdMAAdlPByeVHm1sz8i0DsAH4me6yx6nBUpoBsvXaFvaySrLIq/U2/omsIVUtgRQ6L96EOwqwG00D8Deg0/Gi1Pw+dQvkHOjo4DdTW+HXAKdlN5xiSVzx8hPTLYO6AyqDK4ErtWatYTuq7QGckk/y3r6HebFPL4gC6xEQRMbWRHvh4dsgNhN0RSOFMXah/5Idi1Ad89/IZkENt+3frrdppFuQTKndDPWWQTOb5zipTnHdsNa7kVPW7qIIuQtriyg4Ez4Sy2OzvI7Sxk+sm7pP2MjW0431p9Pwr2K4HS700BnuftvgvB8cLKvT+22vkTn/v7ktWPrlaXv3bk0OtaYVrrlCX4wyvsClFbZGz7pe2sJ2RbMu+wTMSgTn4YIIApgDNou5KeFXR2rGzL9c3Bvj0IxiuJJ5HvgLzi6PjMBZgXKEffRANewfRW2oR8xrW5vlyba0LOo/sL3bs2nfQCEPbISnxflf7IYM/d2yAnEC2sIReOmvUIfAL5+xJY6ih9oO2kfbRD3i3IQhzzekM0CfBReul3JkKYrm8jq61V7N+t1SSFvMyUa3Tzy42tN7Im0Fvw3eYFAbg7Gcx5nVMjppOng6+cvB1eJQDezYDuAE7nyEBu5DOTgyU57MgGeY4wkVCTTjsxwYBevYBk7xmjwr5Hv4foVLids513h363gz2duyvodhg8npi9oIMd0aXt0/6J/L7f9X19hvnQ9Y4wmxjuJYV+Xp0BsyCveWNP5EBf3YrEb3qNuS79J++PsD5vO2bbeZUpn8m2cyN/bYtDANOu1cJOBuEdg4CAbOfPBXTPvNMfnK1/g29KmP/AQcJ/7CDRzyQcK+E8Z5DvpQwETKaseQXZSy6dvnZwT8551kkb/f4u2HVc7IBdLIJhQxyyU9z0g/SBdGDe9X7/dJei0ZmktwBz89FHm2yUAxkszDEevoaPJSk8ohB6pNupDcmOjjzeyUhS6PXsYiw3GTPZXfaaWeuUkb1ukv1z4J7UwM6g7h0NReNA7mrTOW4KiDOFoClQvjLaQXZo57qKHk8Z1Fk6pNVuW2C5S1nx1iHbEfmc73EeHKr9IIk9z7advp7BmVoKc/fvE5qkkBvS4Ht810tOzAGZP6pYurPBRLbMzYYnKbAe60JHZDfB2N2h3/kOEEDe5/byQ6arCJzXP/N3/hnYZ3a5VvAZtNJ/F9A6EKlHncxAXzla3hlY7epToE/XmBnvswpXeYZFBgnCDgprzB2218jf+Xy6G7EihNZ/22nCZK8m5bSVdRXWxZrQNTpH9x7JOyPKI+50vM3P8ojtkfpbtgYBGNwIYko7BXefTTu4W1mNVtQvHb3+HZok02HcSXI3T8fBidklcZqjQOfPpsw4Ak7gff/O6jrQOyA7MH8Eeu6UIYnBIGp9ZIbDn/mMwIIQIMomhD4y3OLPK1unjdO+1mE8tiIPa2R9mRl5pvdcn2d7/551g8zStO1rF6DT8VWAtwJuUcZZ9PhHaDk/GqmjHdRpBrLGdifQ6AY2hoeQNXrvCgQsO4Lpb6fuu0C36rzqUXdgnQnyTuM/Gj3/ihySFMwUsjgnQTYhZIbA+9giawgZF7fEQPtu+2/7zspf9BlbsCv4TNenXjd3CCAnb8FuWeAOPeakgA6wXfBMCnHhXRicCn8WHRPsqhMmB+sgWJ1hswLrD5IIxuy64HimeAa2O3if5Qxw03aDnLE8n+dR7kygd0D12r46Wu5ep59lluDvJySEJFKPDJAtxIsdeR8feiQhXI2Njo9b8G0sCOBWgSe08NMiFCLZzUA2gN0F7TnL4hjNIMIoOHveQRgrncMZCeMmMPwKXVTZIYP0CL7jPFMBNivr3VbcdVXa+adAaHRA3Yoe9170+FfQY026SELoDKEJAZ/yx1TonTHwVTYfj8oZYB0HHS9n0eM8DBBAT3YG7wY6CPIMcItUKM/AJqizIooBcic0EHdBZABljz6LHrZObJ/YLsGgAuMLZGnY1koQlIlscbEmAGHZz/WM5tmsz2erSvrOkdupV+gAuQU95oSW6R702I2W7wg7OflMQsjWHT6EX+mD/Bdf43N8Bdvyjm1HCCEzhI8ghYdgRwAt6CrQTdGzuskuvipSHfVCDWh3Q4KY57MFhWGm+wUGzxRAbfwJ7RCfjZZvh3b0W9HjNlrGRj9/VbZ+92jOfvae+aaxc5OyqIhP4p9JCBAEG00SAmMc3UOYSOGHEUMeAXZBPqXsu0AnSFHUqk/Ln/nMW1BXzq+ToSa0U3wFtPN9BlqmRutxpVPHW9U8su6BT5gFWQNpZJa0ql5PvrCSudfVelhhNa5jIEP6ORsTPpw+nhmCRwbe4X3qTGTBmSVk8f2IGO4lie/GgACyONCVx2xLZL8yGbF39CnQrUbbXzbIUUq2JSbFrwx6i3F/qWh9rNA6bbROp+DOYqY3+bqYuarFiOxTH/Wrzf7yMpoZ4K4OsltbrvEIK/35/ooQOkOwqIh+0BfyJymYKVilt+id5NAE0WiCEP3cN0AA2YKy78jicmEGOsJ7WykLJMC03R3dopX95Q70NtA9RjqDHvdnROvrLHIM9XEmuLPIapeCwMSRLapaRLUekz6xgs8m+pmGz2WxFF/LG4rZ5pw2l51eUjc7rOzh+x03ZsIdM2YJ6BKSI77QOfrHHsjNuF7As6X3XRuv7ukc4V0HDQJAUHZkjG2Qa+TVGf1oV5eNJ0XdqvhGj7EyzAr9zllZrC00+rmPQM9pvcPiIY6TaXin4LljZ2DjgNrcwmsGdgdjBuSqAHtUfJ3A9yCziMwgdnLpl8hgUDGmx8q8+4AuJz+56gv9fI+lzZjXewjo/sxGmvGVHaDd8di5p/Z1yqOv/BEEsFJmC+I5PVm2FdpKuEWpOwVP4+ccLtCgMBAMAhTozpZpazsd6zV9FTjVEfJ509gEYwvmShgkO+TzjpOyKkem2Rk0Rzv1FNQd0MhhOo4OdcxdUTYJcrJl+0faMLOT3KyYH7tJEqy1a00ZUJKCPtyZacvUcinbEab15Xg8w9okBfRmzQz5kFNi6LW0bSTc9Lf0sfSR9ONvfgEBZCplkGNYr4femk6dVVgrbTe2ykMWA3uXvegQrchU5qTQPIvuArk/T0V3QGZQagBlTCjTLXAMx3au1dnaYLYF6vkanWr73m20T14hP/plpDD1PILP9wWvvCnZd0QymKxLSQzoJn2Av/M536MDM1g3tZWft5+2H0/odybf5jl3ZsnOjM3WePp2Z0Ou7wjpJ6/+AQFYaW22Xgk8KeKsMq4oxLOUQY4iYHyUgAKa7V2gbI+TH50NmQtH8ifI6czt0GeR1zCPbiPmzcNev06RqX6m+0fwecdom+a6e+19hbQDeDp7WkAWWbh6BHY3QruOZbEaPZxJvfEd/CmzhDyPr44N7cvt6yv0ex0DObZ+0FmtGZFdFY93ABJM+LnkbrfljyGAnngS4pZFnlkon8l8LMpK6q5wgqEgAALcdE5DMSfGxwm6aKLDTg76rjq6wekK6wm0k08O3+jCzj3osVsvjZZ/hdbRI9BzTDpsgpgunxFI+FqSghnjlCXgh/ijxwZrXPr35NO3xEu/t4qZ3Vy7OfuZ17EhgP5wNcAReoxJWJ5zZz+qkvJnA51dHIPxHmNk26SDux21HSnRPdLPRMv2s6PXdw967B0mcpDcpjssSQre/MPn8L3efMwu7zk2PCq+dujYW8lx8/8YpAeaJuO5PJ+hXAKZFKuVa7DzHc9ADmQFjNU/vuggbwd4tPP9ip8L7QtHxIBPTaSA/3nXxaPnUZZA9nqmuDgFZMfYD8GOAFrA3UJ4PlN5zhh55krFyaQqzZ2dca4Eexv+DNopVg6yQqfEjX5+hZ77CL2OX3EbWq+g7TuRAscH/JPNzGOqR4euRWXmKikQD/fchfkwgpiOAC1QC8aLUxtDllyl8uzuPAer8r5XIjmnkZo9ItjbuGngTgc9J1p1nqrNFuyOfiosfC6Lal1Y66JaF9RWZ/EmkdbRVbTuPho9/xH6/Y9Ez30LKZypJ9h1IMu1yyYxZF3hTBw+BBYB80OEsOpoD7bbbfYrVwu1QMc7jMG4vbunY181/MpgaaxVESiPJZAXKV7fdrOFZ+tu1bJr7Npvtt6OrrVm6pittolEsv7RRb0zBNJovf6saH+5BT0m2PnZ6vjQNa6OF+sK+AbPZgveFqwE0d0c0ARxCRCAbQRviBG4XrBAMATvNGeqxmeRDqdFIY/Y3Y+MkAaQldsArgVltxFcD5+zpg7c7puLvLUm8pKOdwKaSJhDGVqOlSyMI3lIHPbqs0+P7jEsWUi29SSNJI4p+2gSWZHJZ6EJa0L7y4T2sSvosdIfQWcLbj74JXZqv5xa2pKDPuAGgo9JErl54AdewvLuhu39hJ/zzOvlOAigJ24n1AEzdWEAHA5ns+X2iGBvBU/BrlLZHZGBhXgE6XpDkxVByTryspM32Po+RPfQr8J3s4drRpVG8MIHa5gyEeSWOI5shbNAOKzTHaUJozMNSePKfQjJJEnlEZCYJkhWZ0jriDQ6iK/66IQe54gYzBjQO3bIzhg2wwe887LauLS/PqAfZDba8PvX5yEAnKQDIlsbOAdOkb9W0gC7YD+rzFZaKou5UBSOiSzI1QWYVITp1L3nrMS7c9NF9Hgr5DsSiMSBc3jxw2xNsiDQvSFmtrZzFtNOyaJ3F33BiyO9w0iUpqZnCLN1ckY/u/qKJJVElSS1q7MckUT78BVfntDj5FxNDn1sZX3547w8uvamwQaY2acZaOO7jBYCaKXlubKVtVJSL3qFSRG9u2NQHIDF4uw4ZO/sBvsj2i+JdtyPRM/daLkn+RlHokBfrD+zCo90q4xiRxSZWbh7nDkeeTTCLhKKV40TyNbAjglvsElG3mTL22ysN8mpz8zqMrObrKe0z+fG1uQw+f4V/2/0OBkXTRBJEgCZkb2L11nAXuFbdgcBnFngLQvtd3NBpkIIjkA4MsbD0DgRTobz6ZA4oTs7jmJbJXf0XaAYLD8rei1nSYJ3jzKJrPtkNjERxUQWDZ9LmJ4mTEVX6NRVAsoCq5CQJlKShLro6rFvVT/J2smZTXEVOx0XV9BjNTp2J2Sm0/K+/nsAPektWAnWu3ue3XFCjIKxMOhqd7fm4JFkcvwOjA6gI/T7E3rOM+gxVmh5rqLHO5I55+0ahfUJSeIo1SToutD57qwZaHJYoYnlHjQRSTCrY5BHoOzOoCN0ZmfGLGIiiCnYOkZEx9IPxVkCaKGbfQz0rn7m2d0bVX12xyA4D06Fk+F0pvI69+S8V4On3+txV3P4fhb0juCzeR4+M2/PPclxFT3OFRkco0nCQuZrJTk6SZAFdoYwCCLs6RFA8lh1TiSVCZ5pG32+xbckIwlpRUpHRCNhSBYWw5HHbkySRNbMvKouQXTd7CpJfBhRQAA90XcpQqUPq2IFC8ZRUEJfikCBKpr/okwUiRJRIM/LsDrs5Ixng+DI0XMsDJY7n/cdTI2zKt+73go6p2lo9v3dWboibxoqYaxkb31c0cuEHmc370oGx2qCVK8SRrehhGd4gV6OQNBNsD4grBtYR0hikpx2Wc3Uut0RRXZh8BnGtwPD2jKTODpqdDbRZHGGNA4BAVhQmIoKFhNIexAa4TEgRkChKA+ldaC7s9vDRMEowrP7o3b3fn5yVJ5DbiuoGANZrKAj39nqeZ5d+3w67TK7ncYxc3eRMHDO7sg0QfRaJ/2d0eEKPc5Ozyv0e1dkyizqEegszQ5GZjXdou3sRgKxZtLF1TN+lBkFRIHNp2PHqjZhZjF1O7pdKpFMeH0GAnDH85w3FYRcWC/KBbmYdN5kPB1q5yDtABN2TshnGBqDTiSFjL0G5ZeoJmNkscgOwyRPrkOH6+yC8cwuJCD0ZsENx5n0i3zuKuqX9UmmyjTppfV8Rd8TepwVWoafAb2GhOtvQkkCkTgkjV2R1exitUn4mZuEhU+PIW4WWeBkPjslyJBZU2dYr1kTBDBNKEtlSpO7k2msQW7bJR1kp9x2qgltgB6LZ5gzL1AQVMiK3BlMrIv12Emw1oDBkJ3xVilZp2V5jjvCd2xbWZYZFgUlMizWk1kKjoO+cz3pJDoGDtHEoE12xND6PWuXI/SYPytaX1fQY6mb3hi6lrI6fno06WJrZhsTiRwCApAdcDzPaJ5LDex0pJ2CeuG5+CPsxuYzd3cDBAVBSiikg90dM7sIrINAI8i9uUhAHhVm7j5nBXrcM/WV3fXmae1mZHzPc3302pHCvTa8FT3fI9FznUWPcy9azyv0e8qTmYcEkiSSNZUz9ZLXDMEfAx2hhWq08o7Q7/dcPNO7O7shux3MJ9O5s1tnINhRBopiRyeA3MmzqHIU3O+qpR+EnreJoskhOyx5vxxj7gqvTQoeb+4hhVvs/iv+P1qXZ9B2uRu7fw/gXrTw0wL4jGcJdhwZ9iKIOddMOxx/5jN2fhwecnBnJ53eBXsHWQfjV0TLPBGDGYN3y9EpukQ36MgsCRLoTAGy4Hv0DSncW1cQ7Qu/4nPQdnmHWwng3UCBdpQM9KMiXaezpvI4KGk/GQFj4eikyB8Z7D3GR6DnPIseJ4mhSYFMAd2jc3SILqc6yaqmkHWePgq2nc+QQ6L96tHo+X4G9Bo+FBBAC5Bow05IwfOMYnEj226rajzOh0PyfQY7Y175afHVoOp3M5hypzWwurjXRb5V+6VrDH0MmdZxz1qaEDw+QJr+1gIbmSUcHR3s8PCsxV8zBYu/4KzftJ/9KLQcPzN6bTehMwALDas2h8UGiwvsELY5rFau2oY6VBboyABwJuZgUVmge2Sw93tTkGcRzrO2hTir9dQVVH4SnnoyILpwyjvTP+4x3RKbCKLl7/WtMK05s4TVjU1sY72ls7KsJ0gKdh94P7tCnTGoi8/CuwA46f9ddDMWsvhmAe4K8l3HswhvIV60f6WfJb7b4Y8AARCM3mLLq5S2GqZ2gw6RjmEK6Y7RaSSLYFLP6xnoj0zj+70p0DPICQAvOyGf2UsSXLdj1JV6ErZOBd/znDcEs3c73RDDSb1n7i/VHqmflV5Wxwbk6o7LitjT7qxPYkCPZgxTd6mdtgP0CO3UqyCequbIZfvNG4N5Hwa754WftH3bP2NFEBO3IMcAjp3+xdxCeYxj/e0QEEC+6BdeNGDhfdmgjerZEGN0L91W28qJb3XkyaEnp3ZHzyIZQYa8BnkeT1bZy0R2bag00uQEO/LkOebFBlmUkzjRrcRwttDZupqw05168xeb6A1bI1PfuWh99YbAutCv5JC+lJdWdrtio3dds9IO5uypexln6qu3rdpOuTbXl7ZPwk/SZy7jyZgyro7gs8IxXIPrEEkAyrGF/x6AwNhegtldM/yRZ9vJWSeH9Zw7tcmmgmM7bQcjCkKpuWvjTNONKx146r+2Q/YFD4yFPKbbHUh8jizIwbuMeUt9pPU54ax+yeD8/QeyNJGu1pPkMAVOBk06+y4I0vkzoCXio6DOgFYeZZG0WNdqAzSjyeNO/utKHvumf2EpY+5e5JincfXfA9ihnekW9JggHbFTeBauM2IAndHCFkbUEdsBDSyMTID3DUdT1kekq1OKypimpNZVsmCKgyM/Dtny49jIzhpthyJntkMl6o8gBJDZlXbIG43okGBBr+g3M6wkh1Vg3oPepVeBLal7L8LjWGa11m4MYNbq5rjbFHtjnDbHT8fZnwM/Ch3c7Vwgd5wM9DO34npXzx3UQM+ilQz+qILVI96VJFgjzsg6IQbkRn7T7iYFPuM7nBpnZl2Mm4TwyAyhSaGPXGkz5HBN6BzdY4POiHJX7zQ202vRGYOpdQY2uusCJbIg0/QDmz625lFrF8itmxVap5+KHQG04FfRCkoFdoBPDkNQrtLLKdD5LAtR7ui7QO8gnALyDHKHb/SzO7QMTQxmDTizpMBaCQaITp1IfJ9FCEkKeXzAzsxNsPlLU4LQX5u6Rot2VsMt3JmViS4o8j5rNAXv4O6dezrGtt/2Gq/q6EsDAsjAbGQ6k5AZDWIDOY3sucQqO4GdPyvO3Y0Ax1Ez7e0gB1lY6kDHyQmMK4HeAZjB9lloWSb5/TwzBYgOPbIDevSZCAF95ZEB+zyqhgA6SCZiaHKYfEg/OsKuTpU++9kB3mOv0PIdoWP2EiCAbJUIWybJwl15zaprVlxtn1jkwuny7GdhpoM7z2xWxPt83uc05M6g6UD5qkF+C1r+aZ08J7la+FwRAjqGcLEZOoVM2DUhbQIqU98pWNrBd2gnP+Pw75z1AP3+JPOElvUqerzd2pS1N9Imv9xA3UTNmCwsmjmB9vX0G2tOCWP+N/lz4FthwcUAzsJLF1+6qn5UWe2dfHL8XnyjA+lW9LiPQs9zBT1W64NnkhDMELAHNtKG2IysCtKGNLAB79plwDEfSQiNDpxHoee5FT2uWAV3BrXBbCZM4GIb/Bo/tybiRtoty12Ho7scjY7Vd/i/l3v7FRZP5mMAAAAASUVORK5CYII=");
+    background-size: 50% 100%; background-repeat: repeat-x;
+    transform: translateX(-25%);
   }
-  summary { cursor: pointer; font-weight: 700; list-style: none; display: flex; justify-content: space-between; align-items: center; }
-  summary::-webkit-details-marker { display: none; }
-  summary::after { content: "+"; font-size: 22px; color: var(--a1); transition: transform .2s ease; }
-  details[open] summary::after { transform: rotate(45deg); }
-  details p { color: var(--muted); margin-top: 12px; font-size: 15px; }
-
-  footer { border-top: 1px solid var(--border); padding: 30px 0 40px; color: var(--muted); font-size: 14px; }
-  .foot { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px; }
-
-  /* Анимация появления */
-  .reveal { opacity: 0; transform: translateY(22px); transition: opacity .7s ease, transform .7s cubic-bezier(.22,1,.36,1); }
-  .reveal.in { opacity: 1; transform: none; }
-
-  @media (max-width: 960px) {
-    .hero { grid-template-columns: 1fr; padding-top: 50px; text-align: center; }
-    .hero p.lead { margin: 0 auto; }
-    .hero-actions, .hero-meta { justify-content: center; }
-    .features { grid-template-columns: 1fr 1fr; }
-    .stats { grid-template-columns: 1fr 1fr; }
-    .ram-demo { grid-template-columns: 1fr; }
-    .themes { grid-template-columns: repeat(3, 1fr); }
-    .nav-links { display: none; }
+  .sphere::after {
+    content: ""; position: absolute; inset: 0; border-radius: inherit;
+    background:
+      radial-gradient(ellipse at 29% 21%, #fffa 0%, transparent 32%),
+      radial-gradient(ellipse at 38% 38%, transparent 43%, #06120d75 83%, #06120dc7);
+    pointer-events: none;
   }
-  @media (max-width: 620px) {
-    .features, .steps { grid-template-columns: 1fr; }
-    .orbit { width: 340px; height: 340px; }
-    .orbit.o2 { width: 290px; height: 290px; }
-    .planet { width: 230px; height: 230px; }
+  .orbit { position: absolute; inset: 0; transform: rotate(-28deg); pointer-events: none; }
+  .orbit::before, .orbit::after {
+    content: ""; position: absolute; top: 33%; left: 3%; width: 94%; height: 34%; border-radius: 50%;
   }
-  @media (prefers-reduced-motion: reduce) {
-    .orbit { animation: none; }
-    .reveal { opacity: 1; transform: none; transition: none; }
+  .orbit::before { border: 1px solid color-mix(in srgb, var(--accent) 42%, transparent); }
+  .orbit.front::before { border: 2px solid color-mix(in srgb, var(--accent) 85%, white); clip-path: inset(50% 0 0); }
+  .orbit.front::after {
+    top: 56%; left: 91%; width: 7px; height: 7px;
+    background: var(--accent); box-shadow: 0 0 12px var(--accent);
+  }
+
+  /* Разделы */
+  section { padding: 56px 0; border-top: 1px solid var(--border); }
+  .sec-label {
+    font-family: var(--mono); font-size: 11.5px; letter-spacing: .12em; text-transform: uppercase;
+    color: var(--accent); margin-bottom: 10px;
+  }
+  h2 { margin: 0 0 10px; font-size: clamp(24px, 3vw, 34px); letter-spacing: -.035em; font-weight: 650; line-height: 1.12; }
+  .sec-desc { margin: 0 0 28px; color: var(--muted); font-size: 15px; max-width: 620px; }
+
+  /* Секция памяти */
+  .ram-panel {
+    display: grid; grid-template-columns: 1fr 1.15fr; gap: 28px; align-items: center;
+    padding: 26px; border: 1px solid var(--border); border-radius: 16px; background: var(--surface);
+  }
+  .ram-num { font-family: var(--mono); font-size: 44px; font-weight: 700; line-height: 1; letter-spacing: -.04em; color: var(--text); }
+  .ram-num small { font-size: 18px; color: var(--muted); font-weight: 500; margin-left: 4px; }
+  .ram-mode { margin-top: 8px; font-size: 14px; font-weight: 600; color: var(--accent); }
+  input[type="range"] {
+    width: 100%; margin: 22px 0 8px; height: 6px; border-radius: 999px; outline: none;
+    -webkit-appearance: none; appearance: none; background: var(--border); cursor: pointer;
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 18px; height: 18px; border-radius: 50%;
+    background: var(--accent); border: 2px solid var(--bg); box-shadow: 0 0 0 2px var(--accent);
+  }
+  input[type="range"]::-moz-range-thumb {
+    width: 16px; height: 16px; border-radius: 50%; background: var(--accent); border: 2px solid var(--bg);
+  }
+  .ram-ticks { display: flex; justify-content: space-between; font-family: var(--mono); font-size: 11px; color: var(--muted); }
+  .ram-table {
+    width: 100%; border-collapse: collapse; font-size: 13.5px;
+  }
+  .ram-table tr { border-bottom: 1px solid var(--border); }
+  .ram-table tr:last-child { border-bottom: 0; }
+  .ram-table td { padding: 10px 0; }
+  .ram-table td:first-child { color: var(--muted); }
+  .ram-table td:last-child { text-align: right; font-family: var(--mono); font-weight: 600; color: var(--text); }
+
+  /* Две колонки архитектуры */
+  .spec-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; }
+  .spec-block {
+    padding: 24px; border: 1px solid var(--border); border-radius: 16px; background: var(--surface);
+  }
+  .spec-block h3 { margin: 0 0 12px; font-size: 17px; font-weight: 650; letter-spacing: -.02em; }
+  .spec-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 11px; font-size: 14px; color: var(--muted); }
+  .spec-list li { padding-left: 16px; position: relative; }
+  .spec-list li::before {
+    content: ""; position: absolute; left: 0; top: 9px; width: 5px; height: 5px; border-radius: 50%;
+    background: var(--accent);
+  }
+  .spec-list b { color: var(--text); font-weight: 600; }
+
+  /* Живой переключатель тем */
+  .theme-strip {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 9px;
+  }
+  .theme-chip {
+    display: flex; align-items: center; gap: 10px;
+    padding: 11px 12px; border-radius: 11px;
+    border: 1px solid var(--border); background: var(--surface);
+    font-size: 13px; font-weight: 600; text-align: left;
+    transition: border-color 140ms, background-color 140ms, transform 120ms;
+  }
+  .theme-chip:hover { background: var(--surface-hover); transform: translateY(-1px); }
+  .theme-chip.active { border-color: var(--accent); background: var(--surface-hover); }
+  .swatch {
+    width: 18px; height: 18px; border-radius: 6px; flex: none;
+    border: 1px solid rgba(255,255,255,.15);
+  }
+
+  /* Блок скачивания */
+  .dl-box {
+    display: grid; grid-template-columns: 1.2fr 0.8fr; gap: 28px; align-items: center;
+    padding: 28px; border: 1px solid var(--border); border-radius: 18px;
+    background: linear-gradient(115deg, var(--surface) 40%, var(--bg-grad) 100%);
+  }
+  .dl-files {
+    padding: 16px 18px; border-radius: 12px; border: 1px solid var(--border); background: var(--bg);
+    font-family: var(--mono); font-size: 12px; color: var(--muted); line-height: 1.75;
+  }
+  .dl-files b { color: var(--text); font-weight: 600; }
+
+  footer {
+    border-top: 1px solid var(--border);
+    padding: 26px 0 36px;
+    font-size: 13px; color: var(--muted);
+  }
+  .foot-inner { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px; }
+  .foot-links { display: flex; gap: 18px; }
+  .foot-links a:hover { color: var(--text); }
+
+  @media (max-width: 860px) {
+    .hero-top, .ram-panel, .spec-cols, .dl-box { grid-template-columns: 1fr; }
+    .lens { opacity: .45; right: -4%; }
+    .nav { display: none; }
+  }
+  @media (max-width: 560px) {
+    .wrap { width: calc(100% - 28px); }
+    .lens { display: none; }
+    .ram-chip { display: none; }
   }
 </style>
 </head>
 <body>
-<div class="bg-glow"></div>
-<canvas class="stars" id="stars"></canvas>
 
-<nav>
-  <div class="wrap nav-inner">
-    <a href="#" class="logo"><div class="logo-mark"><span></span></div>OPTIC</a>
-    <div class="nav-links">
-      <a href="#features">Возможности</a>
-      <a href="#ram">Память</a>
+<header class="topbar">
+  <div class="wrap topbar-inner">
+    <a class="wordmark" href="#"><span class="mark" aria-hidden="true"></span>OPTIC</a>
+    <nav class="nav">
+      <a href="#memory">Память</a>
+      <a href="#architecture">Устройство</a>
       <a href="#themes">Темы</a>
-      <a href="#faq">FAQ</a>
-    </div>
-    <a class="btn btn-primary" href="#download">Скачать</a>
-  </div>
-</nav>
-
-<header class="wrap hero">
-  <div>
-    <span class="badge"><i></i> Вышла beta.3 — плавные 60 FPS даже на 300 МБ</span>
-    <h1>Браузер, который <span class="grad-text">не ест память</span></h1>
-    <p class="lead">OPTIC — нативный браузер для Windows, написанный на Rust. Ты сам решаешь, сколько оперативки ему отдать: от 100 до 4000 МБ. Браузер подстраивается и выжимает максимум скорости из выбранного лимита.</p>
-    <div class="hero-actions">
-      <a class="btn btn-primary btn-lg" href="https://github.com/nmbsmzv-eng/optic-browser/releases/latest">⬇ Скачать для Windows</a>
-      <a class="btn btn-lg" href="https://github.com/nmbsmzv-eng/optic-browser">Исходный код</a>
-    </div>
-    <div class="hero-meta">
-      <span>Размер: <b>~2 МБ</b></span>
-      <span>Без установки</span>
-      <span>Windows <b>10 / 11</b></span>
-    </div>
-  </div>
-
-  <div class="planet-stage">
-    <div class="orbit"></div>
-    <div class="orbit o2"></div>
-    <div class="planet" id="planet" title="Раскрути меня">
-      <div class="planet-surface" id="planetSurface"></div>
-      <div class="planet-clouds"></div>
-      <div class="planet-shade"></div>
-    </div>
-    <div class="planet-hint">Потяни, кликни или покрути колёсиком</div>
+      <a href="#download">Скачать</a>
+    </nav>
+    <a class="btn btn-primary" href="https://github.com/nmbsmzv-eng/optic-browser/releases/download/beta.3/Optic-Browser-beta.3-win-x64.zip">Скачать beta.3</a>
   </div>
 </header>
 
-<section class="wrap reveal">
-  <div class="stats">
-    <div class="stat"><div class="stat-num grad-text">Rust</div><div class="stat-label">нативный код без Electron</div></div>
-    <div class="stat"><div class="stat-num grad-text">100–4000</div><div class="stat-label">МБ — лимит ОЗУ на выбор</div></div>
-    <div class="stat"><div class="stat-num grad-text">60 FPS</div><div class="stat-label">видео с аппаратным декодером</div></div>
-    <div class="stat"><div class="stat-num grad-text">12 + 1</div><div class="stat-label">тем, включая свою градиентную</div></div>
-  </div>
-</section>
+<main class="wrap">
+  <div class="hero">
+    <div class="hero-top">
+      <div>
+        <div class="meta-line">
+          <span>Windows 10 / 11 x64</span>
+          <span>Rust + Win32 + WebView2</span>
+          <span>2.1 МБ архив</span>
+        </div>
+        <h1>Лёгкий браузер с жёстким контролем памяти</h1>
+      </div>
+      <div class="hero-aside">
+        <p class="lead">Нативная оболочка без Electron. Ты задаёшь лимит ОЗУ от 100 до 4000 МБ — движок сам подстраивает число процессов, кэш, заморозку фоновых вкладок и держит YouTube в 60 FPS.</p>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="https://github.com/nmbsmzv-eng/optic-browser/releases/download/beta.3/Optic-Browser-beta.3-win-x64.zip">Скачать для Windows</a>
+          <a class="btn" href="https://github.com/nmbsmzv-eng/optic-browser">Исходники на GitHub</a>
+        </div>
+      </div>
+    </div>
 
-<section id="features" class="wrap">
-  <div class="sec-head reveal">
-    <div class="sec-kicker">Возможности</div>
-    <h2>Всё нужное. <span class="grad-text">Ничего лишнего.</span></h2>
-    <p>Интерфейс нарисован напрямую через Win32 и GDI+, а страницы открывает системный движок WebView2 — тот же, что в Edge.</p>
-  </div>
-  <div class="features">
-    <div class="feature reveal">
-      <div class="f-icon">🧠</div>
-      <h3>Контроль оперативки</h3>
-      <p>Встроенный RamGuard следит за всеми процессами браузера и держит их в рамках выбранного лимита: замораживает и выгружает старые фоновые вкладки.</p>
-    </div>
-    <div class="feature reveal">
-      <div class="f-icon">⚡</div>
-      <h3>Авто-ускорение</h3>
-      <p>Чем больше памяти ты выделишь, тем быстрее браузер: больше процессов отрисовки, больше кэша, мгновенная кнопка «Назад» и предзагрузка страниц.</p>
-    </div>
-    <div class="feature reveal">
-      <div class="f-icon">🎬</div>
-      <h3>Плавный YouTube</h3>
-      <p>Аппаратное декодирование видео через D3D11 и защита активной вкладки с видео от сброса памяти — без рывков и падения FPS.</p>
-    </div>
-    <div class="feature reveal">
-      <div class="f-icon">🗂</div>
-      <h3>Сколько угодно вкладок</h3>
-      <p>Умный менеджер держит живыми только нужные вкладки. Остальные остаются на панели и мгновенно возвращаются по клику.</p>
-    </div>
-    <div class="feature reveal">
-      <div class="f-icon">🛡</div>
-      <h3>Блокировка рекламы</h3>
-      <p>Режет рекламные сети и трекеры, не ломая YouTube. Плюс Lite-режим, который отключает картинки и шрифты для экономии трафика.</p>
-    </div>
-    <div class="feature reveal">
-      <div class="f-icon">🌐</div>
-      <h3>Встроенный Zapret</h3>
-      <p>Обход замедлений Discord и YouTube прямо в браузере: 24 профиля, режим «только браузер» без прав администратора — остальной ПК не затрагивается.</p>
-    </div>
-  </div>
-</section>
+    <!-- Живое превью окна OPTIC -->
+    <div class="browser-frame" aria-label="Интерактивное превью окна OPTIC Browser">
+      <div class="chrome-tabs">
+        <div class="tabs-left">
+          <button class="tab-pill active" type="button" data-tab="start"><span class="tab-dot"></span>Новая вкладка</button>
+          <button class="tab-pill" type="button" data-tab="yt"><span class="tab-dot"></span>YouTube · 60 FPS</button>
+          <button class="tab-pill" type="button" data-tab="set"><span class="tab-dot"></span>Настройки</button>
+        </div>
+        <div class="win-ctrls" aria-hidden="true"><span>—</span><span>□</span><span>×</span></div>
+      </div>
 
-<section id="ram" class="wrap">
-  <div class="sec-head reveal">
-    <div class="sec-kicker">Попробуй сам</div>
-    <h2>Подвигай <span class="grad-text">ползунок памяти</span></h2>
-    <p>Так же, как в настройках браузера. Смотри, как OPTIC перестраивается под выбранный лимит.</p>
-  </div>
-  <div class="ram-demo reveal">
-    <div>
-      <div class="ram-value"><span id="ramVal" class="grad-text">500</span> МБ</div>
-      <div class="ram-tier" id="ramTier">Сбалансированный</div>
-      <input type="range" id="ramRange" min="100" max="4000" step="50" value="500">
-      <div class="ram-scale"><span>100</span><span>1000</span><span>2000</span><span>3000</span><span>4000</span></div>
-    </div>
-    <div class="ram-grid">
-      <div class="ram-cell"><span>Процессы отрисовки</span><b id="rRend">4</b></div>
-      <div class="ram-cell"><span>Живых вкладок</span><b id="rTabs">5</b></div>
-      <div class="ram-cell"><span>Память для JavaScript</span><b id="rV8">400 МБ</b></div>
-      <div class="ram-cell"><span>Кэш на диске</span><b id="rCache">125 МБ</b></div>
-      <div class="ram-cell"><span>Заморозка фона</span><b id="rSusp">35 сек</b></div>
-      <div class="ram-cell"><span>Мгновенное «Назад»</span><b id="rBf">Выкл</b></div>
-    </div>
-  </div>
-</section>
+      <div class="chrome-nav">
+        <span class="nav-ico" aria-hidden="true">‹</span>
+        <span class="nav-ico" aria-hidden="true">›</span>
+        <span class="nav-ico" aria-hidden="true">↻</span>
+        <div class="url-bar"><span class="url-dot"></span><span id="previewUrl">optic.local/startpage.html</span></div>
+        <span class="ram-chip"><i></i><span id="previewRam">214 / 500 MB</span></span>
+      </div>
 
-<section id="themes" class="wrap">
-  <div class="sec-head reveal">
-    <div class="sec-kicker">Оформление</div>
-    <h2>12 тем и <span class="grad-text">твоя собственная</span></h2>
-    <p>Переключаются с плавной анимацией. А в конструкторе можно собрать свою тему из любого градиента.</p>
-  </div>
-  <div class="themes reveal">
-    <div class="theme" style="background:linear-gradient(135deg,#0c0f17,#131928);color:#58c4f6">Optic</div>
-    <div class="theme" style="background:linear-gradient(135deg,#0d0b14,#1c142e);color:#a78bfa">Obsidian</div>
-    <div class="theme" style="background:linear-gradient(135deg,#0b1110,#11211e);color:#34d399">Emerald</div>
-    <div class="theme" style="background:linear-gradient(135deg,#140e0f,#261716);color:#fb923c">Sunset</div>
-    <div class="theme" style="background:linear-gradient(135deg,#e8ecf4,#f2f5fb);color:#2563eb">Snow Light</div>
-    <div class="theme" style="background:linear-gradient(135deg,#0b1220,#16213a);color:#93c5fd">Полярная ночь</div>
-    <div class="theme" style="background:linear-gradient(135deg,#1a1118,#2a1a26);color:#f9a8d4">Розовый кварц</div>
-    <div class="theme" style="background:linear-gradient(135deg,#0f1a14,#2a1214);color:#fca5a5">Новогодняя</div>
-    <div class="theme" style="background:linear-gradient(135deg,#0a1620,#0f2633);color:#67e8f9">Тихий океан</div>
-    <div class="theme" style="background:linear-gradient(135deg,#1a140a,#2a2010);color:#fcd34d">Шафран</div>
-    <div class="theme" style="background:linear-gradient(135deg,#17162a,#23203a);color:#c6afff">Черника</div>
-    <div class="theme custom">Своя тема</div>
-  </div>
-</section>
+      <div class="viewport">
+        <div class="vp-left">
+          <div class="wordmark"><span class="mark" aria-hidden="true"></span>OPTIC</div>
+          <div class="vp-title" id="vpTitle">Стартовая без лишнего</div>
+          <div class="vp-search">
+            <span id="vpSearchText">Поиск в DuckDuckGo или адрес сайта...</span>
+            <span class="vp-search-btn">Найти</span>
+          </div>
+          <div class="vp-hint">Планету справа можно раскрутить свайпом, кликами или колёсиком</div>
+        </div>
 
-<section id="download" class="wrap reveal">
-  <div class="download">
-    <h2>Скачай <span class="grad-text">OPTIC beta.3</span></h2>
-    <p>Распакуй архив в любую папку и запусти optic-browser.exe. Установка не нужна.</p>
-    <a class="btn btn-primary btn-lg" href="https://github.com/nmbsmzv-eng/optic-browser/releases/download/beta.3/Optic-Browser-beta.3-win-x64.zip">⬇ Optic-Browser-beta.3-win-x64.zip</a>
-    <div class="req">Windows 10 / 11 (x64) · Microsoft Edge WebView2 Runtime (уже есть в Windows)</div>
-    <div class="steps">
-      <div class="step"><div class="step-n">1</div><p>Скачай архив по кнопке выше.</p></div>
-      <div class="step"><div class="step-n">2</div><p>Распакуй и запусти <b>optic-browser.exe</b>.</p></div>
-      <div class="step"><div class="step-n">3</div><p>Нажми <b>⚙</b> и выбери лимит памяти и тему.</p></div>
+        <button class="lens" id="planet" type="button" aria-label="Раскрутить планету">
+          <div class="orbit"></div>
+          <div class="sphere"><div class="surface" id="planetSurface"></div></div>
+          <div class="orbit front"></div>
+        </button>
+      </div>
     </div>
   </div>
-</section>
 
-<section id="faq" class="wrap">
-  <div class="sec-head reveal">
-    <div class="sec-kicker">FAQ</div>
-    <h2>Частые вопросы</h2>
-  </div>
-  <div class="faq reveal">
-    <details>
-      <summary>На каком движке работает OPTIC?</summary>
-      <p>Страницы отрисовывает системный Microsoft Edge WebView2 (Chromium), который уже установлен в Windows. Поэтому сайты, YouTube и Discord работают так же, как в обычном Chrome, а сам браузер весит всего пару мегабайт.</p>
-    </details>
-    <details>
-      <summary>Почему он легче обычных браузеров?</summary>
-      <p>Оболочка написана на Rust и рисуется напрямую через Win32, без Electron и тяжёлых фреймворков. Плюс браузер отключает фоновые службы, замораживает неактивные вкладки и держит память в выбранном лимите.</p>
-    </details>
-    <details>
-      <summary>Какой лимит памяти выбрать?</summary>
-      <p>300–500 МБ — для слабых ПК и обычного сёрфинга. 1000 МБ — заметно быстрее, включается мгновенная кнопка «Назад». 2000 МБ и больше — максимальная скорость для мощных компьютеров.</p>
-    </details>
-    <details>
-      <summary>Нужны ли права администратора?</summary>
-      <p>Нет. Браузер работает без установки и без прав администратора. Они понадобятся только если ты сам включишь режим Zapret «Весь ПК».</p>
-    </details>
-    <details>
-      <summary>Это бесплатно?</summary>
-      <p>Да, полностью бесплатно. Исходный код открыт на GitHub.</p>
-    </details>
-  </div>
-</section>
+  <!-- Авто-масштабирование ОЗУ -->
+  <section id="memory">
+    <div class="sec-label">01 / Бюджет ОЗУ</div>
+    <h2>Один ползунок управляет всем движком</h2>
+    <p class="sec-desc">В настройках OPTIC лимит задаётся от 100 до 4000 МБ. Подвигай ползунок ниже — именно так браузер пересчитывает параметры под твой компьютер.</p>
+
+    <div class="ram-panel">
+      <div>
+        <div class="ram-num"><span id="ramVal">500</span><small>МБ</small></div>
+        <div class="ram-mode" id="ramTier">Сбалансированный</div>
+        <input type="range" id="ramRange" min="100" max="4000" step="50" value="500" aria-label="Лимит оперативной памяти">
+        <div class="ram-ticks">
+          <span>100</span><span>500</span><span>1000</span><span>2000</span><span>4000</span>
+        </div>
+      </div>
+
+      <table class="ram-table">
+        <tr><td>Процессы рендерера</td><td id="rRend">4</td></tr>
+        <tr><td>Одновременно живых вкладок (LRU)</td><td id="rTabs">5</td></tr>
+        <tr><td>Лимит V8 JS Heap</td><td id="rV8">400 МБ</td></tr>
+        <tr><td>Дисковый кэш</td><td id="rCache">125 МБ</td></tr>
+        <tr><td>Заморозка фоновой вкладки</td><td id="rSusp">35 сек</td></tr>
+        <tr><td>BackForwardCache (мгновенное «Назад»)</td><td id="rBf">Выкл</td></tr>
+      </table>
+    </div>
+  </section>
+
+  <!-- Техническое устройство -->
+  <section id="architecture">
+    <div class="sec-label">02 / Устройство</div>
+    <h2>Как убран лишний вес</h2>
+    <p class="sec-desc">Вместо встроенного 150-мегабайтного Chromium используется системный Microsoft Edge WebView2, а интерфейс написан на чистом Rust.</p>
+
+    <div class="spec-cols">
+      <div class="spec-block">
+        <h3>Движок и плавность</h3>
+        <ul class="spec-list">
+          <li><b>Нативный UI на Rust + Win32 + GDI+</b> — сам процесс оболочки занимает около 5–6 МБ ОЗУ и не держит в памяти сборщик мусора.</li>
+          <li><b>Защита видео 60 FPS</b> — аппаратный декодер D3D11 и запрет жёсткого сброса Working Set, пока на активной вкладке открыт YouTube или играет звук.</li>
+          <li><b>LRU-контроль вкладок</b> — при открытии 20–50 вкладок старые фоновые вкладки автоматически выгружаются, освобождая память для текущей.</li>
+          <li><b>Ноль фризов UI</b> — подсчёт ОЗУ вынесен в фоновый поток, а сетевой фильтр рекламы работает без heap-аллокаций.</li>
+        </ul>
+      </div>
+
+      <div class="spec-block">
+        <h3>Сеть, приватность и Zapret</h3>
+        <ul class="spec-list">
+          <li><b>Режим «Только браузер»</b> — встроенный локальный DPI-прокси работает исключительно на вкладки OPTIC, не затрагивает игры и другие программы, не требует UAC.</li>
+          <li><b>Все 24 профиля zapret</b> — при необходимости прямо в настройках можно переключиться на расширенный режим WinDivert (`General`, `Alt 1–14`, `Fake TLS Auto`, `Simple Fake`).</li>
+          <li><b>Поиск по умолчанию — DuckDuckGo</b>, локальная стартовая страница `optic.local` без внешних скриптов и телеметрии.</li>
+          <li><b>Конфиг `optic.ini`</b> — все параметры хранятся рядом с `.exe` в обычном текстовом файле.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- Живой переключатель тем -->
+  <section id="themes">
+    <div class="sec-label">03 / Оформление</div>
+    <h2>Темы работают прямо здесь</h2>
+    <p class="sec-desc">В браузере 12 готовых тем и конструктор собственного градиента. Нажми на любую — весь сайт перекрасится с той же палитрой, что и OPTIC.</p>
+
+    <div class="theme-strip" id="themeStrip"></div>
+  </section>
+
+  <!-- Скачивание -->
+  <section id="download">
+    <div class="sec-label">04 / Загрузка</div>
+    <div class="dl-box">
+      <div>
+        <h2>OPTIC Browser beta.3</h2>
+        <p class="sec-desc" style="margin-bottom:20px;">Установка не требуется: распакуй архив и запусти `optic-browser.exe`. Работает на Windows 10 и 11 (x64).</p>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="https://github.com/nmbsmzv-eng/optic-browser/releases/download/beta.3/Optic-Browser-beta.3-win-x64.zip">Скачать Optic-Browser-beta.3-win-x64.zip</a>
+          <a class="btn" href="https://github.com/nmbsmzv-eng/optic-browser/releases">Все релизы</a>
+        </div>
+      </div>
+      <div class="dl-files">
+        <b>Состав архива (~2.1 МБ):</b><br>
+        optic-browser.exe<br>
+        WebView2Loader.dll<br>
+        startpage.html<br>
+        settings.html<br>
+        optic.ini
+      </div>
+    </div>
+  </section>
+</main>
 
 <footer>
-  <div class="wrap foot">
-    <div class="logo"><div class="logo-mark"><span></span></div>OPTIC</div>
-    <div>© 2026 OPTIC Browser · <a href="https://github.com/nmbsmzv-eng/optic-browser">GitHub</a></div>
+  <div class="wrap foot-inner">
+    <span>OPTIC Browser · открытый исходный код</span>
+    <div class="foot-links">
+      <a href="https://github.com/nmbsmzv-eng/optic-browser">Репозиторий</a>
+      <a href="https://github.com/nmbsmzv-eng/optic-browser/releases/tag/beta.3">Релиз beta.3</a>
+    </div>
   </div>
 </footer>
 
@@ -484,87 +522,131 @@
 (() => {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-  // Звёзды
-  const cv = document.getElementById("stars");
-  const ctx = cv.getContext("2d");
-  let stars = [];
-  function resize() {
-    const dpr = Math.min(2, devicePixelRatio || 1);
-    cv.width = innerWidth * dpr; cv.height = innerHeight * dpr;
-    cv.style.width = innerWidth + "px"; cv.style.height = innerHeight + "px";
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    stars = Array.from({ length: Math.round(innerWidth * innerHeight / 9000) }, () => ({
-      x: Math.random() * innerWidth, y: Math.random() * innerHeight,
-      r: Math.random() * 1.2 + 0.2, p: Math.random() * Math.PI * 2
-    }));
-  }
-  function drawStars(t) {
-    ctx.clearRect(0, 0, innerWidth, innerHeight);
-    for (const s of stars) {
-      const a = reduced ? 0.6 : 0.35 + 0.35 * Math.sin(t / 900 + s.p);
-      ctx.fillStyle = "rgba(220,230,255," + a + ")";
-      ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2); ctx.fill();
-    }
-    if (!reduced) requestAnimationFrame(drawStars);
-  }
-  resize(); addEventListener("resize", resize);
-  requestAnimationFrame(drawStars);
+  // Реальные палитры из src/theme.rs
+  const THEMES = [
+    { name: "Optic", bg: "#101311", bgGrad: "#1b231a", surface: "#181d19", hover: "#232b23", border: "#303b31", accent: "#c4f179", accent2: "#85b96e", text: "#f0f3eb", muted: "#a4afa0", ink: "#172010", dark: true },
+    { name: "Полярная ночь", bg: "#0c1826", bgGrad: "#17344a", surface: "#122337", hover: "#213b50", border: "#334e61", accent: "#86dfed", accent2: "#6d8dd9", text: "#e7f2fc", muted: "#a2b9cb", ink: "#081822", dark: true },
+    { name: "Шафран", bg: "#211b13", bgGrad: "#443421", surface: "#2d251a", hover: "#453826", border: "#5e4d35", accent: "#f2cc71", accent2: "#dd9465", text: "#fbf3e4", muted: "#cfbca0", ink: "#241908", dark: true },
+    { name: "Черника", bg: "#151426", bgGrad: "#292444", surface: "#1e1c32", hover: "#34304f", border: "#4a4364", accent: "#c6afff", accent2: "#90a6ee", text: "#f3efff", muted: "#beb6d5", ink: "#18122b", dark: true },
+    { name: "Розовый кварц", bg: "#231620", bgGrad: "#412536", surface: "#30202c", hover: "#442f40", border: "#604153", accent: "#ffb2ca", accent2: "#cca0e8", text: "#f9eef5", muted: "#d1b3c4", ink: "#2b101d", dark: true },
+    { name: "Тихий океан", bg: "#0b1823", bgGrad: "#153c52", surface: "#112636", hover: "#203f52", border: "#315169", accent: "#76d9fa", accent2: "#399aac", text: "#edf7fc", muted: "#acc6d7", ink: "#071a24", dark: true },
+    { name: "Новогодняя", bg: "#0b1c20", bgGrad: "#184538", surface: "#102a2a", hover: "#21443f", border: "#36574a", accent: "#ffdb95", accent2: "#75c7a6", text: "#f6f7ee", muted: "#b1cbbf", ink: "#1f1808", dark: true },
+    { name: "Фарфор", bg: "#f5f0e8", bgGrad: "#eae0d2", surface: "#faf6ef", hover: "#f1ece3", border: "#d1c5b5", accent: "#87502d", accent2: "#a06742", text: "#302820", muted: "#6a6055", ink: "#fffaf2", dark: false },
+    { name: "Светлая", bg: "#e8ecf4", bgGrad: "#f2f5fb", surface: "#f7f9fd", hover: "#e3e9f5", border: "#cdd5e4", accent: "#2563eb", accent2: "#7c3aed", text: "#181e2c", muted: "#66728a", ink: "#ffffff", dark: false }
+  ];
 
-  // Планета с инерцией
+  const strip = document.getElementById("themeStrip");
+  function applyTheme(t, idx) {
+    const r = document.documentElement.style;
+    r.colorScheme = t.dark ? "dark" : "light";
+    r.setProperty("--bg", t.bg);
+    r.setProperty("--bg-grad", t.bgGrad);
+    r.setProperty("--surface", t.surface);
+    r.setProperty("--surface-hover", t.hover);
+    r.setProperty("--border", t.border);
+    r.setProperty("--accent", t.accent);
+    r.setProperty("--accent2", t.accent2);
+    r.setProperty("--text", t.text);
+    r.setProperty("--muted", t.muted);
+    r.setProperty("--ink", t.ink);
+    strip.querySelectorAll(".theme-chip").forEach((el, i) => el.classList.toggle("active", i === idx));
+  }
+  THEMES.forEach((t, idx) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "theme-chip" + (idx === 0 ? " active" : "");
+    b.innerHTML = '<span class="swatch" style="background:linear-gradient(135deg,' + t.bg + ' 45%,' + t.accent + ')"></span><span>' + t.name + "</span>";
+    b.addEventListener("click", () => applyTheme(t, idx));
+    strip.appendChild(b);
+  });
+
+  // Переключение вкладок в макете окна
+  const TAB_VIEWS = {
+    start: { url: "optic.local/startpage.html", title: "Стартовая без лишнего", search: "Поиск в DuckDuckGo или адрес сайта..." },
+    yt: { url: "youtube.com/watch?v=...", title: "YouTube 60 FPS без сброса буферов", search: "Аппаратный D3D11 декодер · активная вкладка защищена" },
+    set: { url: "optic.local/settings.html", title: "Память, темы и Zapret в одном окне", search: "Лимит 100–4000 МБ · 24 профиля DPI · 12+1 тем" }
+  };
+  document.querySelectorAll(".tab-pill").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".tab-pill").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      const v = TAB_VIEWS[btn.dataset.tab];
+      if (!v) return;
+      document.getElementById("previewUrl").textContent = v.url;
+      document.getElementById("vpTitle").textContent = v.title;
+      document.getElementById("vpSearchText").textContent = v.search;
+    });
+  });
+
+  // Планета с физикой инерции из startpage.html
   const planet = document.getElementById("planet");
   const surface = document.getElementById("planetSurface");
-  let pos = 0, vel = reduced ? 0 : 0.00004, drag = null, last = performance.now();
-  const IDLE = 0.00004;
-  function paint() {
-    const f = ((pos % 1) + 1) % 1;
-    surface.style.transform = "translateX(" + (-50 * f) + "%)";
-  }
-  function tick(now) {
-    const dt = Math.min(64, now - last); last = now;
-    if (!drag) {
-      pos += vel * dt;
-      const decay = Math.exp(-dt / 2600);
-      const base = reduced ? 0 : IDLE * Math.sign(vel || 1);
-      vel = base + (vel - base) * decay;
-    }
-    paint();
-    requestAnimationFrame(tick);
-  }
-  requestAnimationFrame(tick);
+  let position = 0.5, target = position, velocity = reduced ? 0 : 0.000035;
+  let frame = 0, lastFrame = performance.now(), drag = null;
 
+  function paintLongitude() {
+    const fraction = ((position % 1) + 1) % 1;
+    surface.style.transform = "translateX(" + (-50 * fraction) + "%)";
+  }
+  function advance(now) {
+    const dt = Math.min(64, Math.max(0, now - lastFrame));
+    lastFrame = now;
+    if (!drag) {
+      const tau = 2600;
+      const decay = Math.exp(-dt / tau);
+      const idle = reduced ? 0 : 0.000035 * Math.sign(velocity || 1);
+      target += velocity * dt;
+      velocity = idle + (velocity - idle) * decay;
+    }
+    const blend = reduced ? 1 : -Math.expm1(-dt / 18);
+    position += (target - position) * blend;
+    paintLongitude();
+    frame = requestAnimationFrame(advance);
+  }
+  frame = requestAnimationFrame(advance);
+
+  function sample(e) {
+    if (!drag.moved && Math.abs(e.clientX - drag.x) < 2) return;
+    drag.moved = true;
+    const delta = -(e.clientX - drag.x) / drag.circ;
+    const dt = Math.min(60, Math.max(1, e.timeStamp - drag.time));
+    target += delta;
+    const rate = Math.max(-0.022, Math.min(0.022, (delta / dt) * 2.2));
+    velocity += (rate - velocity) * -Math.expm1(-dt / 26);
+    drag.x = e.clientX;
+    drag.time = e.timeStamp;
+  }
   planet.addEventListener("pointerdown", (e) => {
-    drag = { x: e.clientX, t: e.timeStamp, moved: false, carry: vel };
+    if (drag || e.button !== 0) return;
+    const carry = velocity;
+    velocity = 0; target = position;
+    const d = surface.parentElement.getBoundingClientRect().width;
+    drag = { id: e.pointerId, moved: false, x: e.clientX, time: e.timeStamp, circ: Math.PI * d, carry };
     planet.setPointerCapture(e.pointerId);
   });
   planet.addEventListener("pointermove", (e) => {
-    if (!drag) return;
-    const dx = e.clientX - drag.x;
-    if (Math.abs(dx) > 1) drag.moved = true;
-    const circ = Math.PI * planet.offsetWidth;
-    const d = -dx / circ;
-    const dt = Math.max(1, e.timeStamp - drag.t);
-    pos += d;
-    vel = Math.max(-0.02, Math.min(0.02, (d / dt) * 2.2));
-    drag.x = e.clientX; drag.t = e.timeStamp;
+    if (e.pointerId !== drag?.id) return;
+    sample(e);
   });
-  planet.addEventListener("pointerup", () => {
-    if (!drag) return;
+  planet.addEventListener("pointerup", (e) => {
+    if (e.pointerId !== drag?.id) return;
+    if (e.clientX !== drag.x) sample(e);
     if (!drag.moved) {
-      const dir = drag.carry < 0 ? -1 : 1;
-      vel = Math.max(-0.024, Math.min(0.024, drag.carry + dir * 0.005));
+      const dir = drag.carry < -0.0002 ? -1 : 1;
+      velocity = Math.max(-0.026, Math.min(0.026, drag.carry + dir * 0.0065));
     } else {
-      vel = Math.max(-0.024, Math.min(0.024, vel * 1.45));
+      velocity = Math.max(-0.026, Math.min(0.026, velocity * 1.45));
     }
-    if (reduced) vel = 0;
+    if (reduced) velocity = 0;
     drag = null;
   });
   planet.addEventListener("wheel", (e) => {
     if (reduced) return;
     e.preventDefault();
-    vel = Math.max(-0.024, Math.min(0.024, vel + (e.deltaY >= 0 ? 1 : -1) * 0.004));
+    velocity = Math.max(-0.026, Math.min(0.026, velocity + (e.deltaY >= 0 ? 1 : -1) * 0.0055));
   }, { passive: false });
 
-  // Демо ползунка ОЗУ (та же логика, что в браузере)
+  // Ползунок ОЗУ
   const range = document.getElementById("ramRange");
   const $ = (id) => document.getElementById(id);
   function renderRam() {
@@ -585,15 +667,10 @@
     $("rCache").textContent = cache + " МБ";
     $("rSusp").textContent = susp + " сек";
     $("rBf").textContent = bf ? "Вкл" : "Выкл";
+    $("previewRam").textContent = Math.min(Math.round(m * 0.43), 420) + " / " + m + " MB";
   }
   range.addEventListener("input", renderRam);
   renderRam();
-
-  // Появление блоков при прокрутке
-  const io = new IntersectionObserver((entries) => {
-    for (const en of entries) if (en.isIntersecting) { en.target.classList.add("in"); io.unobserve(en.target); }
-  }, { threshold: 0.12 });
-  document.querySelectorAll(".reveal").forEach((el) => io.observe(el));
 })();
 </script>
 </body>
