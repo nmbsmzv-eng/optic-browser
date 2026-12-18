@@ -1,0 +1,9 @@
+/target/
+/dist/
+/assets/*.zip
+*.exe
+*.dll
+*.sys
+*.zip
+*.log
+*.pdb

@@ -1,0 +1,780 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Настройки — OPTIC Browser</title>
+<style>
+  :root {
+    --bg: #0c0f17;
+    --bg-grad: #131928;
+    --surface: #141823;
+    --surface-hover: #20273a;
+    --border: #2d364e;
+    --accent: #58c4f6;
+    --accent2: #7086ff;
+    --text: #eef2fa;
+    --muted: #8c98b4;
+    --green: #4ade80;
+    --amber: #fbbf24;
+    --red: #f87171;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    height: 100%;
+    background: radial-gradient(circle at 18% 0%, var(--bg-grad) 0%, var(--bg) 68%);
+    color: var(--text);
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    transition: background 0.3s ease, color 0.3s ease;
+  }
+  .layout {
+    display: flex;
+    min-height: 100vh;
+    max-width: 1120px;
+    margin: 0 auto;
+    padding: 28px 24px 48px;
+    gap: 26px;
+  }
+  .sidebar {
+    width: 226px;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .sidebar-title {
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    margin: 0 0 14px 10px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .sidebar-title span { color: var(--accent); }
+  .nav-tab {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 11px 14px;
+    border-radius: 13px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--muted);
+    font-size: 14px;
+    font-weight: 500;
+    cursor: pointer;
+    text-align: left;
+    transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+  }
+  .nav-tab:hover { background: var(--surface); color: var(--text); }
+  .nav-tab.active {
+    background: var(--surface-hover);
+    border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+    color: var(--text);
+    font-weight: 600;
+  }
+  .nav-pill {
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--muted) 18%, transparent);
+    color: var(--muted);
+  }
+  .nav-pill.on {
+    background: color-mix(in srgb, var(--green) 22%, transparent);
+    color: var(--green);
+  }
+
+  .content { flex: 1; min-width: 0; }
+  .panel { display: none; flex-direction: column; gap: 16px; }
+  .panel.active { display: flex; }
+  .panel-header h1 { font-size: 22px; font-weight: 700; margin-bottom: 4px; }
+  .panel-header p { font-size: 13.5px; color: var(--muted); }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    padding: 20px 22px;
+    display: flex;
+    flex-direction: column;
+    gap: 15px;
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .row-info h3 { font-size: 15px; font-weight: 600; margin-bottom: 3px; }
+  .row-info p { font-size: 12.5px; color: var(--muted); line-height: 1.4; }
+
+  .switch { position: relative; width: 50px; height: 28px; flex-shrink: 0; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .slider {
+    position: absolute; inset: 0; border-radius: 999px;
+    background: var(--surface-hover); border: 1px solid var(--border);
+    cursor: pointer; transition: background 0.2s ease, border-color 0.2s ease;
+  }
+  .slider::before {
+    content: ""; position: absolute; width: 20px; height: 20px; left: 3px; top: 3px;
+    border-radius: 50%; background: var(--muted);
+    transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), background 0.2s ease;
+  }
+  .switch input:checked + .slider {
+    background: color-mix(in srgb, var(--accent) 26%, var(--surface));
+    border-color: var(--accent);
+  }
+  .switch input:checked + .slider::before {
+    transform: translateX(22px);
+    background: var(--accent);
+  }
+
+  .status-bar {
+    display: flex; align-items: center; justify-content: space-between;
+    flex-wrap: wrap; gap: 12px; padding: 13px 16px;
+    border-radius: 13px; background: var(--bg); border: 1px solid var(--border);
+  }
+  .status-left { display: flex; align-items: center; gap: 10px; font-size: 13.5px; font-weight: 600; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); }
+  .dot.running { background: var(--green); box-shadow: 0 0 10px var(--green); }
+  .dot.warn { background: var(--amber); }
+
+  /* Переключатель режима: Только браузер / Весь ПК */
+  .scope-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 12px;
+  }
+  .scope-card {
+    background: var(--bg);
+    border: 1.5px solid var(--border);
+    border-radius: 14px;
+    padding: 14px 16px;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    transition: border-color 0.16s ease, background 0.16s ease;
+  }
+  .scope-card:hover { border-color: color-mix(in srgb, var(--accent) 60%, var(--border)); }
+  .scope-card.selected {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 12%, var(--bg));
+  }
+  .scope-title { font-size: 14px; font-weight: 700; display: flex; align-items: center; justify-content: space-between; }
+  .scope-desc { font-size: 12px; color: var(--muted); line-height: 1.4; }
+  .badge {
+    font-size: 10px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
+    background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent);
+  }
+
+  /* Сетка всех 24 профилей */
+  .group-label {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-top: 4px;
+  }
+  .profiles-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+    gap: 9px;
+  }
+  .profile-btn {
+    background: var(--bg);
+    border: 1.5px solid var(--border);
+    border-radius: 12px;
+    padding: 10px 12px;
+    cursor: pointer;
+    text-align: left;
+    color: var(--text);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    transition: border-color 0.15s ease, background 0.15s ease, transform 0.12s ease;
+  }
+  .profile-btn:hover {
+    border-color: color-mix(in srgb, var(--accent) 65%, var(--border));
+    transform: translateY(-1px);
+  }
+  .profile-btn.selected {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 14%, var(--bg));
+  }
+  .profile-btn-name { font-size: 13px; font-weight: 700; }
+  .profile-btn-bat { font-family: Consolas, monospace; font-size: 10px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .actions { display: flex; flex-wrap: wrap; gap: 10px; }
+  .btn {
+    border: 1px solid var(--border); background: var(--surface-hover); color: var(--text);
+    padding: 8px 15px; border-radius: 11px; font-size: 13px; font-weight: 600;
+    cursor: pointer; transition: border-color 0.15s ease, opacity 0.15s ease;
+  }
+  .btn:hover { border-color: var(--accent); }
+  .btn-primary { border: none; background: linear-gradient(135deg, var(--accent), var(--accent2)); color: #fff; }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+  .themes-grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px;
+  }
+  .theme-btn {
+    padding: 12px 14px; border-radius: 13px; border: 1.5px solid var(--border);
+    background: var(--bg); color: var(--text); font-size: 13px; font-weight: 600;
+    cursor: pointer; text-align: left; transition: border-color 0.15s ease;
+  }
+  .theme-btn:hover { border-color: var(--accent); }
+  .theme-btn.selected { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--bg)); }
+
+  /* Ползунок ОЗУ */
+  .ram-slider-wrap { display: flex; flex-direction: column; gap: 10px; }
+  .ram-top { display: flex; align-items: baseline; justify-content: space-between; }
+  .ram-val {
+    font-size: 20px; font-weight: 700;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+  }
+  .ram-range {
+    width: 100%; height: 8px; border-radius: 999px; outline: none;
+    -webkit-appearance: none; appearance: none;
+    background: linear-gradient(90deg, var(--accent), var(--accent2));
+    cursor: pointer;
+  }
+  .ram-range::-webkit-slider-thumb {
+    -webkit-appearance: none; appearance: none;
+    width: 20px; height: 20px; border-radius: 50%;
+    background: #fff; border: 3px solid var(--accent);
+    box-shadow: 0 2px 10px rgba(0,0,0,0.4); cursor: pointer;
+  }
+  .ram-scale { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); }
+  .preset-row { display: flex; flex-wrap: wrap; gap: 7px; }
+  .preset-chip {
+    border: 1px solid var(--border); background: var(--bg); color: var(--muted);
+    padding: 5px 11px; border-radius: 999px; font-size: 12px; font-weight: 600;
+    cursor: pointer; transition: border-color 0.15s ease, color 0.15s ease;
+  }
+  .preset-chip:hover, .preset-chip.active { border-color: var(--accent); color: var(--text); }
+
+  /* Конструктор кастомного градиента */
+  .grad-preview {
+    height: 62px; border-radius: 14px; border: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 18px; color: #fff; font-weight: 700; font-size: 14px;
+    text-shadow: 0 1px 6px rgba(0,0,0,0.45);
+  }
+  .rainbow-strip {
+    height: 22px; border-radius: 999px; cursor: crosshair;
+    background: linear-gradient(90deg, #ff3b30, #ff9500, #ffcc00, #34c759, #00c7be, #32ade6, #5856d6, #af52de, #ff2d55, #ff3b30);
+    border: 1px solid var(--border);
+  }
+  .color-pickers { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
+  .color-item {
+    display: flex; align-items: center; gap: 8px;
+    background: var(--bg); border: 1px solid var(--border);
+    padding: 7px 12px; border-radius: 12px; font-size: 13px; font-weight: 600;
+  }
+  .color-item input[type="color"] {
+    width: 28px; height: 28px; border: none; background: transparent; cursor: pointer;
+  }
+  .grad-presets { display: flex; flex-wrap: wrap; gap: 8px; }
+  .grad-swatch {
+    width: 44px; height: 26px; border-radius: 999px; border: 2px solid var(--border);
+    cursor: pointer; transition: transform 0.14s ease, border-color 0.14s ease;
+  }
+  .grad-swatch:hover { transform: scale(1.08); border-color: #fff; }
+
+  @media (max-width: 780px) {
+    .layout { flex-direction: column; }
+    .sidebar { width: 100%; flex-direction: row; flex-wrap: wrap; }
+    .scope-grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="sidebar-title"><span>◎</span> Настройки</div>
+      <button class="nav-tab active" data-tab="zapret">
+        <span>Zapret</span>
+        <span class="nav-pill" id="navZapretPill">OFF</span>
+      </button>
+      <button class="nav-tab" data-tab="general"><span>Основные</span></button>
+      <button class="nav-tab" data-tab="appearance"><span>Оформление</span></button>
+    </aside>
+
+    <main class="content">
+      <!-- Вкладка Zapret -->
+      <section class="panel active" id="panel-zapret">
+        <div class="panel-header">
+          <h1>Zapret (Discord / YouTube)</h1>
+          <p>Встроен прямо внутрь optic-browser.exe. По умолчанию работает строго только для этого браузера.</p>
+        </div>
+
+        <div class="card">
+          <div class="row">
+            <div class="row-info">
+              <h3>Включить Zapret</h3>
+              <p>Включает обход DPI для YouTube, Discord и заблокированных сайтов. Переключается мгновенно.</p>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="zapretToggle">
+              <span class="slider"></span>
+            </label>
+          </div>
+
+          <div class="status-bar">
+            <div class="status-left">
+              <span class="dot" id="zapretDot"></span>
+              <span id="zapretStatusText">Проверка состояния...</span>
+            </div>
+            <div class="actions">
+              <button class="btn" id="btnZapretRestart">Перезапустить</button>
+              <button class="btn btn-primary" id="btnZapretDownload">Обновить бандл</button>
+            </div>
+          </div>
+
+          <div class="scope-grid">
+            <div class="scope-card" data-scope="browser">
+              <div class="scope-title">
+                <span>Только браузер</span>
+                <span class="badge">Без UAC</span>
+              </div>
+              <div class="scope-desc">Встроенный локальный DPI-прокси работает строго для вкладок OPTIC Browser и не затрагивает остальные программы на ПК.</div>
+            </div>
+            <div class="scope-card" data-scope="system">
+              <div class="scope-title">
+                <span>Весь ПК (WinDivert)</span>
+                <span class="badge">Усиленный</span>
+              </div>
+              <div class="scope-desc">Запускает встроенный winws2.exe + драйвер WinDivert (требует UAC). Используй, если провайдер режет даже локальный DPI-прокси.</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="row-info">
+            <h3>Все варианты Zapret (24 профиля)</h3>
+            <p>Выбери любой вариант — он применится сразу. Если сайт не открывается, попробуй следующий Alt или Fake TLS.</p>
+          </div>
+
+          <div class="group-label">Основные и ALT (1 – 14)</div>
+          <div class="profiles-grid" id="gridAlt"></div>
+
+          <div class="group-label">FAKE TLS AUTO</div>
+          <div class="profiles-grid" id="gridFakeTls"></div>
+
+          <div class="group-label">SIMPLE FAKE</div>
+          <div class="profiles-grid" id="gridSimpleFake"></div>
+        </div>
+      </section>
+
+      <!-- Вкладка Основные -->
+      <section class="panel" id="panel-general">
+        <div class="panel-header">
+          <h1>Основные настройки</h1>
+          <p>Управление блокировщиком рекламы, экономией трафика и памятью.</p>
+        </div>
+        <div class="card">
+          <div class="row">
+            <div class="row-info">
+              <h3>Блокировщик рекламы и трекеров (AD)</h3>
+              <p>Режет рекламные сети и аналитику без поломки YouTube.</p>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="adblockToggle">
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div class="row">
+            <div class="row-info">
+              <h3>Lite-режим</h3>
+              <p>Отключает картинки и сторонние шрифты для минимального расхода ОЗУ и трафика.</p>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="liteToggle">
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div class="ram-slider-wrap">
+            <div class="ram-top">
+              <div class="row-info">
+                <h3>Лимит оперативной памяти</h3>
+                <p>Настрой максимальный бюджет ОЗУ от 100 до 4000 МБ.</p>
+              </div>
+              <div class="ram-val" id="ramBudgetText">500 МБ</div>
+            </div>
+            <input type="range" class="ram-range" id="ramSlider" min="100" max="4000" step="50" value="500">
+            <div class="ram-scale">
+              <span>100 МБ</span><span>1000 МБ</span><span>2000 МБ</span><span>3000 МБ</span><span>4000 МБ</span>
+            </div>
+            <div class="row">
+              <div class="preset-row" id="ramPresets">
+                <button class="preset-chip" data-mb="150" type="button">150 МБ</button>
+                <button class="preset-chip" data-mb="300" type="button">300 МБ</button>
+                <button class="preset-chip" data-mb="500" type="button">500 МБ</button>
+                <button class="preset-chip" data-mb="1000" type="button">1000 МБ</button>
+                <button class="preset-chip" data-mb="2000" type="button">2000 МБ</button>
+                <button class="preset-chip" data-mb="4000" type="button">4000 МБ</button>
+              </div>
+              <button class="btn" id="btnTrimNow">Сжать ОЗУ сейчас</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Вкладка Оформление -->
+      <section class="panel" id="panel-appearance">
+        <div class="panel-header">
+          <h1>Оформление</h1>
+          <p>Выбери любую из 12 встроенных тем или собери свою градиентную тему.</p>
+        </div>
+
+        <div class="card">
+          <div class="row-info">
+            <h3>Своя градиентная тема</h3>
+            <p>Кликни по градиентной полосе или выбери два цвета — весь браузер и стартовая перекрасятся мгновенно.</p>
+          </div>
+
+          <div class="grad-preview" id="gradPreview">
+            <span>Свой градиент</span>
+            <span id="gradHexLabel">#58c4f6 → #a78bfa</span>
+          </div>
+
+          <div class="rainbow-strip" id="rainbowStrip" title="ЛКМ — выбрать Цвет 1, ПКМ — выбрать Цвет 2"></div>
+
+          <div class="color-pickers">
+            <label class="color-item">
+              <input type="color" id="customColor1" value="#58c4f6">
+              <span>Цвет 1</span>
+            </label>
+            <label class="color-item">
+              <input type="color" id="customColor2" value="#a78bfa">
+              <span>Цвет 2</span>
+            </label>
+            <label class="color-item" style="cursor:pointer;">
+              <input type="checkbox" id="customDarkToggle" checked>
+              <span>Тёмная основа</span>
+            </label>
+            <button class="btn btn-primary" id="btnApplyCustomTheme" type="button">Применить свою тему</button>
+          </div>
+
+          <div class="grad-presets" id="gradPresets"></div>
+        </div>
+
+        <div class="card">
+          <div class="row-info">
+            <h3>Встроенные темы (12)</h3>
+          </div>
+          <div class="themes-grid" id="themesGrid"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+<script>
+(function() {
+  const THEME_KEY = "optic_theme_vars_v1";
+  const THEME_NAMES = [
+    "Optic", "Obsidian Violet", "Emerald", "Sunset", "Snow Light",
+    "Полярная ночь", "Розовый кварц", "Новогодняя",
+    "Тихий океан", "Шафран", "Черника", "Фарфор"
+  ];
+
+  const PROFILES_ALT = [
+    { id: "general", label: "General", bat: "general.bat" },
+    { id: "alt1", label: "Alt 1", bat: "general (ALT).bat" },
+    { id: "alt2", label: "Alt 2", bat: "general (ALT2).bat" },
+    { id: "alt3", label: "Alt 3", bat: "general (ALT3).bat" },
+    { id: "alt4", label: "Alt 4", bat: "general (ALT4).bat" },
+    { id: "alt5", label: "Alt 5", bat: "general (ALT5).bat" },
+    { id: "alt6", label: "Alt 6", bat: "general (ALT6).bat" },
+    { id: "alt7", label: "Alt 7", bat: "general (ALT7).bat" },
+    { id: "alt8", label: "Alt 8", bat: "general (ALT8).bat" },
+    { id: "alt9", label: "Alt 9", bat: "general (ALT9).bat" },
+    { id: "alt10", label: "Alt 10", bat: "general (ALT10).bat" },
+    { id: "alt11", label: "Alt 11", bat: "general (ALT11).bat" },
+    { id: "alt12", label: "Alt 12", bat: "general (ALT12).bat" },
+    { id: "alt13", label: "Alt 13", bat: "general (ALT13).bat" },
+    { id: "alt14", label: "Alt 14", bat: "general (ALT14).bat" },
+    { id: "exp", label: "EXP", bat: "general (EXP).bat" }
+  ];
+
+  const PROFILES_FAKE_TLS = [
+    { id: "fake_tls_auto", label: "Fake TLS Auto", bat: "FAKE TLS AUTO.bat" },
+    { id: "fake_tls_auto_alt1", label: "Fake TLS Auto Alt 1", bat: "FAKE TLS AUTO ALT.bat" },
+    { id: "fake_tls_auto_alt2", label: "Fake TLS Auto Alt 2", bat: "FAKE TLS AUTO ALT2.bat" },
+    { id: "fake_tls_auto_alt3", label: "Fake TLS Auto Alt 3", bat: "FAKE TLS AUTO ALT3.bat" },
+    { id: "fake_tls_auto_alt4", label: "Fake TLS Auto Alt 4", bat: "FAKE TLS AUTO ALT4.bat" }
+  ];
+
+  const PROFILES_SIMPLE_FAKE = [
+    { id: "simple_fake", label: "Simple Fake", bat: "SIMPLE FAKE.bat" },
+    { id: "simple_fake_alt1", label: "Simple Fake Alt 1", bat: "SIMPLE FAKE ALT.bat" },
+    { id: "simple_fake_alt2", label: "Simple Fake Alt 2", bat: "SIMPLE FAKE ALT2.bat" }
+  ];
+
+  function applyThemeVars(t) {
+    if (!t) return;
+    const r = document.documentElement.style;
+    if (t.bg) r.setProperty("--bg", t.bg);
+    if (t.bgGrad) r.setProperty("--bg-grad", t.bgGrad);
+    if (t.surface) r.setProperty("--surface", t.surface);
+    if (t.surfaceHover) r.setProperty("--surface-hover", t.surfaceHover);
+    if (t.border) r.setProperty("--border", t.border);
+    if (t.accent) r.setProperty("--accent", t.accent);
+    if (t.accent2) r.setProperty("--accent2", t.accent2);
+    if (t.text) r.setProperty("--text", t.text);
+    if (t.muted) r.setProperty("--muted", t.muted);
+  }
+
+  window.__opticApplyTheme = function(t) {
+    applyThemeVars(t);
+    try { localStorage.setItem(THEME_KEY, JSON.stringify(t)); } catch (e) {}
+  };
+  try {
+    const saved = localStorage.getItem(THEME_KEY);
+    if (saved) applyThemeVars(JSON.parse(saved));
+  } catch (e) {}
+
+  function send(msg) {
+    if (window.chrome && window.chrome.webview) {
+      window.chrome.webview.postMessage(msg);
+    }
+  }
+
+  // Вкладки настроек
+  document.querySelectorAll(".nav-tab").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".nav-tab").forEach((b) => b.classList.remove("active"));
+      document.querySelectorAll(".panel").forEach((p) => p.classList.remove("active"));
+      btn.classList.add("active");
+      const target = document.getElementById("panel-" + btn.dataset.tab);
+      if (target) target.classList.add("active");
+    });
+  });
+
+  // Рендер 24 профилей
+  function renderProfileGroup(containerId, list) {
+    const box = document.getElementById(containerId);
+    list.forEach((p) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "profile-btn";
+      btn.dataset.profile = p.id;
+      btn.innerHTML = '<span class="profile-btn-name">' + p.label + '</span><span class="profile-btn-bat">' + p.bat + '</span>';
+      btn.addEventListener("click", () => send("zapret:profile:" + p.id));
+      box.appendChild(btn);
+    });
+  }
+  renderProfileGroup("gridAlt", PROFILES_ALT);
+  renderProfileGroup("gridFakeTls", PROFILES_FAKE_TLS);
+  renderProfileGroup("gridSimpleFake", PROFILES_SIMPLE_FAKE);
+
+  // Режим: Только браузер / Весь ПК
+  document.querySelectorAll(".scope-card").forEach((card) => {
+    card.addEventListener("click", () => send("zapret:scope:" + card.dataset.scope));
+  });
+
+  // Темы
+  const themesGrid = document.getElementById("themesGrid");
+  THEME_NAMES.forEach((name, idx) => {
+    const b = document.createElement("button");
+    b.className = "theme-btn";
+    b.dataset.idx = String(idx);
+    b.textContent = name;
+    b.addEventListener("click", () => send("theme:select:" + idx));
+    themesGrid.appendChild(b);
+  });
+
+  const zapretToggle = document.getElementById("zapretToggle");
+  const zapretDot = document.getElementById("zapretDot");
+  const zapretStatusText = document.getElementById("zapretStatusText");
+  const navZapretPill = document.getElementById("navZapretPill");
+  const btnZapretRestart = document.getElementById("btnZapretRestart");
+  const btnZapretDownload = document.getElementById("btnZapretDownload");
+
+  const adblockToggle = document.getElementById("adblockToggle");
+  const liteToggle = document.getElementById("liteToggle");
+  const ramBudgetText = document.getElementById("ramBudgetText");
+  const ramSlider = document.getElementById("ramSlider");
+
+  const customColor1 = document.getElementById("customColor1");
+  const customColor2 = document.getElementById("customColor2");
+  const customDarkToggle = document.getElementById("customDarkToggle");
+  const gradPreview = document.getElementById("gradPreview");
+  const gradHexLabel = document.getElementById("gradHexLabel");
+  const rainbowStrip = document.getElementById("rainbowStrip");
+
+  let ramSliding = false;
+  let customSyncedOnce = false;
+
+  function updateGradPreview() {
+    const c1 = customColor1.value;
+    const c2 = customColor2.value;
+    gradPreview.style.background = "linear-gradient(135deg, " + c1 + ", " + c2 + ")";
+    gradHexLabel.textContent = c1 + " → " + c2;
+  }
+
+  function applyCustomThemeNow() {
+    updateGradPreview();
+    send("theme:custom:" + customColor1.value + ":" + customColor2.value + ":" + (customDarkToggle.checked ? "1" : "0"));
+  }
+
+  function hslToHex(h, s, l) {
+    s /= 100; l /= 100;
+    const k = (n) => (n + h / 30) % 12;
+    const a = s * Math.min(l, 1 - l);
+    const f = (n) => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+    const toHex = (x) => Math.round(x * 255).toString(16).padStart(2, "0");
+    return "#" + toHex(f(0)) + toHex(f(8)) + toHex(f(4));
+  }
+
+  // Клик ЛКМ по радужной полосе ставит Цвет 1 + гармоничный Цвет 2; ПКМ ставит Цвет 2
+  rainbowStrip.addEventListener("click", (ev) => {
+    const rect = rainbowStrip.getBoundingClientRect();
+    const ratio = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
+    const hue1 = Math.round(ratio * 360);
+    const hue2 = (hue1 + 52) % 360;
+    customColor1.value = hslToHex(hue1, 88, 62);
+    customColor2.value = hslToHex(hue2, 85, 62);
+    applyCustomThemeNow();
+  });
+  rainbowStrip.addEventListener("contextmenu", (ev) => {
+    ev.preventDefault();
+    const rect = rainbowStrip.getBoundingClientRect();
+    const ratio = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
+    customColor2.value = hslToHex(Math.round(ratio * 360), 86, 62);
+    applyCustomThemeNow();
+  });
+
+  customColor1.addEventListener("input", applyCustomThemeNow);
+  customColor2.addEventListener("input", applyCustomThemeNow);
+  customDarkToggle.addEventListener("change", applyCustomThemeNow);
+  document.getElementById("btnApplyCustomTheme").addEventListener("click", applyCustomThemeNow);
+
+  const GRAD_PRESETS = [
+    ["#58c4f6", "#a78bfa"],
+    ["#ff5f6d", "#ffc371"],
+    ["#00f5a0", "#00d9f5"],
+    ["#f953c6", "#b91d73"],
+    ["#4facfe", "#00f2fe"],
+    ["#fa709a", "#fee140"],
+    ["#667eea", "#764ba2"]
+  ];
+  const gradPresetsBox = document.getElementById("gradPresets");
+  GRAD_PRESETS.forEach(([c1, c2]) => {
+    const sw = document.createElement("button");
+    sw.type = "button";
+    sw.className = "grad-swatch";
+    sw.style.background = "linear-gradient(135deg, " + c1 + ", " + c2 + ")";
+    sw.title = c1 + " → " + c2;
+    sw.addEventListener("click", () => {
+      customColor1.value = c1;
+      customColor2.value = c2;
+      applyCustomThemeNow();
+    });
+    gradPresetsBox.appendChild(sw);
+  });
+
+  // Ползунок ОЗУ 100..4000 МБ
+  ramSlider.addEventListener("mousedown", () => { ramSliding = true; });
+  ramSlider.addEventListener("mouseup", () => { ramSliding = false; });
+  ramSlider.addEventListener("input", () => {
+    ramBudgetText.textContent = ramSlider.value + " МБ";
+  });
+  ramSlider.addEventListener("change", () => {
+    ramSliding = false;
+    ramBudgetText.textContent = ramSlider.value + " МБ";
+    send("ram:budget:" + ramSlider.value);
+  });
+  document.querySelectorAll("#ramPresets .preset-chip").forEach((chip) => {
+    chip.addEventListener("click", () => {
+      const mb = chip.dataset.mb;
+      ramSlider.value = mb;
+      ramBudgetText.textContent = mb + " МБ";
+      send("ram:budget:" + mb);
+    });
+  });
+
+  updateGradPreview();
+
+  zapretToggle.addEventListener("change", () => {
+    send(zapretToggle.checked ? "zapret:enable" : "zapret:disable");
+  });
+  btnZapretRestart.addEventListener("click", () => send("zapret:restart"));
+  btnZapretDownload.addEventListener("click", () => send("zapret:download"));
+
+  adblockToggle.addEventListener("change", () => send("adblock:set:" + (adblockToggle.checked ? "1" : "0")));
+  liteToggle.addEventListener("change", () => send("lite:set:" + (liteToggle.checked ? "1" : "0")));
+  document.getElementById("btnTrimNow").addEventListener("click", () => send("ram:trim"));
+
+  window.__opticSettingsUpdate = function(st) {
+    if (!st) return;
+
+    zapretToggle.checked = !!st.zapretEnabled;
+    document.querySelectorAll(".profile-btn").forEach((b) => {
+      b.classList.toggle("selected", b.dataset.profile === st.zapretProfile);
+    });
+    document.querySelectorAll(".scope-card").forEach((c) => {
+      c.classList.toggle("selected", c.dataset.scope === st.zapretScope);
+    });
+
+    const scopeLabel = st.zapretScope === "system" ? "Весь ПК (WinDivert)" : "Только браузер";
+
+    zapretDot.className = "dot";
+    if (st.zapretDownloading) {
+      zapretDot.classList.add("warn");
+      zapretStatusText.textContent = "Обновление бандла zapret с GitHub...";
+      btnZapretDownload.disabled = true;
+      btnZapretRestart.disabled = true;
+    } else if (st.zapretBusy) {
+      zapretDot.classList.add("warn");
+      zapretStatusText.textContent = "Запуск " + st.zapretProfileLabel + " (подтверди UAC)...";
+      btnZapretRestart.disabled = true;
+    } else if (st.zapretRunning) {
+      zapretDot.classList.add("running");
+      zapretStatusText.textContent = "Активен • " + scopeLabel + " • " + st.zapretProfileLabel;
+      btnZapretDownload.disabled = false;
+      btnZapretRestart.disabled = false;
+    } else {
+      zapretStatusText.textContent = "Остановлен • " + scopeLabel + " • " + st.zapretProfileLabel;
+      btnZapretDownload.disabled = false;
+      btnZapretRestart.disabled = false;
+    }
+
+    navZapretPill.textContent = st.zapretRunning ? "ON" : "OFF";
+    navZapretPill.classList.toggle("on", !!st.zapretRunning);
+
+    adblockToggle.checked = !!st.adblockEnabled;
+    liteToggle.checked = !!st.liteEnabled;
+    if (st.ramBudgetMb && !ramSliding) {
+      ramBudgetText.textContent = st.ramBudgetMb + " МБ";
+      ramSlider.value = String(st.ramBudgetMb);
+      document.querySelectorAll("#ramPresets .preset-chip").forEach((c) => {
+        c.classList.toggle("active", Number(c.dataset.mb) === Number(st.ramBudgetMb));
+      });
+    }
+
+    if (!customSyncedOnce && st.customColor1 && st.customColor2) {
+      customSyncedOnce = true;
+      customColor1.value = st.customColor1;
+      customColor2.value = st.customColor2;
+      customDarkToggle.checked = !!st.customDark;
+      updateGradPreview();
+    }
+
+    document.querySelectorAll(".theme-btn").forEach((b) => {
+      b.classList.toggle("selected", Number(b.dataset.idx) === Number(st.themeIndex));
+    });
+  };
+
+  send("settings:get");
+  setInterval(() => send("settings:get"), 2000);
+})();
+</script>
+</body>
+</html>
