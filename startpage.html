@@ -352,12 +352,13 @@
     const dt = Math.max(0, now - lastFrame);
     lastFrame = now;
     if (!drag && velocity) {
-      const decay = Math.exp(-dt / 420);
-      target += velocity * 420 * (1 - decay);
+      const tau = 2600;
+      const decay = Math.exp(-dt / tau);
+      target += velocity * tau * (1 - decay);
       velocity *= decay;
-      if (Math.abs(velocity) < 0.0000015) velocity = 0;
+      if (Math.abs(velocity) < 0.000002) velocity = 0;
     }
-    const blend = reducedMotion.matches ? 1 : -Math.expm1(-dt / 22);
+    const blend = reducedMotion.matches ? 1 : -Math.expm1(-dt / 18);
     position += (target - position) * blend;
     const settling = Math.abs(target - position) > 0.00004;
     if (!settling) position = target;
@@ -377,17 +378,18 @@
     const delta = -(event.clientX - drag.x) / drag.circumference;
     const dt = Math.min(60, Math.max(1, event.timeStamp - drag.time));
     target += delta;
-    const rate = Math.max(-0.0025, Math.min(0.0025, delta / dt));
-    velocity += (rate - velocity) * -Math.expm1(-dt / 32);
+    const rate = Math.max(-0.022, Math.min(0.022, (delta / dt) * 2.2));
+    velocity += (rate - velocity) * -Math.expm1(-dt / 26);
     drag.x = event.clientX;
     drag.time = event.timeStamp;
   }
 
   planet.addEventListener("pointerdown", (event) => {
     if (drag || event.button !== 0) return;
+    const carry = velocity;
     stopSpin();
     const diameter = surface.parentElement.getBoundingClientRect().width;
-    drag = { id: event.pointerId, moved: false, x: event.clientX, time: event.timeStamp, circumference: Math.PI * diameter };
+    drag = { id: event.pointerId, moved: false, x: event.clientX, time: event.timeStamp, circumference: Math.PI * diameter, carry };
     planet.setPointerCapture(event.pointerId);
   });
   planet.addEventListener("pointermove", (event) => {
@@ -399,11 +401,25 @@
   planet.addEventListener("pointerup", (event) => {
     if (event.pointerId !== drag?.id) return;
     if (event.clientX !== drag.x) sample(event);
-    velocity *= Math.exp(-Math.max(0, event.timeStamp - drag.time) / 55);
+    if (!drag.moved) {
+      // Клик по планете накапливает мощный импульс вращения
+      const dir = drag.carry < -0.0002 ? -1 : 1;
+      velocity = Math.max(-0.026, Math.min(0.026, drag.carry + dir * 0.0065));
+    } else {
+      velocity *= 1.45 * Math.exp(-Math.max(0, event.timeStamp - drag.time) / 90);
+      velocity = Math.max(-0.026, Math.min(0.026, velocity));
+    }
     if (reducedMotion.matches) velocity = 0;
     drag = null;
     schedule();
   });
+  planet.addEventListener("wheel", (event) => {
+    if (reducedMotion.matches) return;
+    event.preventDefault();
+    const dir = event.deltaY >= 0 ? 1 : -1;
+    velocity = Math.max(-0.026, Math.min(0.026, velocity + dir * 0.0055));
+    schedule();
+  }, { passive: false });
   planet.addEventListener("lostpointercapture", (event) => {
     if (event.pointerId === drag?.id) { drag = null; stopSpin(); }
   });

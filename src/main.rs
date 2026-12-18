@@ -27,11 +27,14 @@ use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTME
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::{SetProcessDpiAwareness, PROCESS_PER_MONITOR_DPI_AWARE};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DispatchMessageW, GetMessageW, LoadCursorW, RegisterClassW, SetTimer,
-    ShowWindow, TranslateMessage, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, IDC_ARROW, MSG, SW_SHOW,
-    WNDCLASSW, WS_CLIPCHILDREN, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU,
+    CreateIconFromResourceEx, CreateWindowExW, DispatchMessageW, GetMessageW, LoadCursorW,
+    RegisterClassW, SendMessageW, SetTimer, ShowWindow, TranslateMessage, CS_HREDRAW, CS_VREDRAW,
+    CW_USEDEFAULT, HICON, ICON_BIG, ICON_SMALL, IDC_ARROW, LR_DEFAULTCOLOR, MSG, SW_SHOW,
+    WM_SETICON, WNDCLASSW, WS_CLIPCHILDREN, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU,
     WS_THICKFRAME, WS_VISIBLE,
 };
+
+const EMBEDDED_ICON_ICO: &[u8] = include_bytes!("../assets/optic.ico");
 
 use crate::config::Config;
 use crate::ui::{main_wnd_proc, AppState, APP_STATE, TIMER_RAM_GUARD};
@@ -59,6 +62,26 @@ fn main() {
     if hwnd.is_invalid() {
         unsafe { CoUninitialize() };
         return;
+    }
+
+    // Устанавливаем фирменную иконку OPTIC на панель задач и Alt+Tab
+    unsafe {
+        if let Some(big) = create_hicon_from_ico(EMBEDDED_ICON_ICO, 48) {
+            SendMessageW(
+                hwnd,
+                WM_SETICON,
+                windows::Win32::Foundation::WPARAM(ICON_BIG as usize),
+                windows::Win32::Foundation::LPARAM(big.0 as isize),
+            );
+        }
+        if let Some(small) = create_hicon_from_ico(EMBEDDED_ICON_ICO, 16) {
+            SendMessageW(
+                hwnd,
+                WM_SETICON,
+                windows::Win32::Foundation::WPARAM(ICON_SMALL as usize),
+                windows::Win32::Foundation::LPARAM(small.0 as isize),
+            );
+        }
     }
 
     // Включаем тёмный заголовок окна Windows 10/11
@@ -152,15 +175,70 @@ fn main() {
     }
 }
 
+fn create_hicon_from_ico(ico: &[u8], target_size: u8) -> Option<HICON> {
+    if ico.len() < 6 {
+        return None;
+    }
+    let count = u16::from_le_bytes([ico[4], ico[5]]) as usize;
+    let mut best: Option<(usize, usize)> = None;
+    let mut best_diff = i32::MAX;
+
+    for i in 0..count {
+        let entry = 6 + i * 16;
+        if entry + 16 > ico.len() {
+            break;
+        }
+        let w = ico[entry];
+        let size_px = if w == 0 { 256 } else { w as i32 };
+        let byte_len = u32::from_le_bytes([
+            ico[entry + 8],
+            ico[entry + 9],
+            ico[entry + 10],
+            ico[entry + 11],
+        ]) as usize;
+        let offset = u32::from_le_bytes([
+            ico[entry + 12],
+            ico[entry + 13],
+            ico[entry + 14],
+            ico[entry + 15],
+        ]) as usize;
+
+        if offset + byte_len <= ico.len() {
+            let diff = (size_px - target_size as i32).abs();
+            if diff < best_diff {
+                best_diff = diff;
+                best = Some((offset, byte_len));
+            }
+        }
+    }
+
+    let (offset, len) = best?;
+    let slice = &ico[offset..offset + len];
+    unsafe {
+        CreateIconFromResourceEx(
+            slice,
+            true,
+            0x0003_0000,
+            target_size as i32,
+            target_size as i32,
+            LR_DEFAULTCOLOR,
+        )
+        .ok()
+    }
+}
+
 fn create_main_window() -> HWND {
     unsafe {
         let hinstance = GetModuleHandleW(None).unwrap_or_default();
         let class_name = w!("OpticBrowserRustWindow");
 
+        let hicon = create_hicon_from_ico(EMBEDDED_ICON_ICO, 32).unwrap_or_default();
+
         let wc = WNDCLASSW {
             style: CS_HREDRAW | CS_VREDRAW,
             lpfnWndProc: Some(main_wnd_proc),
             hInstance: hinstance.into(),
+            hIcon: hicon,
             hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
             lpszClassName: class_name,
             ..Default::default()
