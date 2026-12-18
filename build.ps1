@@ -33,6 +33,7 @@ try {
     Copy-Item -Force (Join-Path $Root "optic.ini") $Dist
     Copy-Item -Force (Join-Path $Root "startpage.html") $Dist
     Copy-Item -Force (Join-Path $Root "settings.html") $Dist
+    Copy-Item -Force (Join-Path $Root "watch.html") $Dist
     $WvLoader = Join-Path (Split-Path -Parent $Root) "optic-browser\lib\wv2\runtimes\win-x64\native\WebView2Loader.dll"
     if (Test-Path $WvLoader) {
         Copy-Item -Force $WvLoader $Dist

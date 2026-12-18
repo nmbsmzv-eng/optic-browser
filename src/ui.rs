@@ -33,7 +33,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WS_CHILD, WS_VISIBLE,
 };
 
-use crate::config::{Config, SETTINGS_PAGE_URL, START_PAGE_URL};
+use crate::config::{Config, SETTINGS_PAGE_URL, START_PAGE_URL, WATCH_PAGE_URL};
 use crate::gfx::{Canvas, RectF};
 use crate::memory::{self, MemoryStats};
 use crate::tab::{BrowserTab, TabPowerState};
@@ -78,6 +78,7 @@ enum NavBtnKind {
     Reload,
     Home,
     Theme,
+    WatchParty,
     Settings,
     AdBlock,
     LiteMode,
@@ -127,7 +128,7 @@ pub struct AppState {
     ram_ratio_anim: f32,
     new_tab_hover_t: f32,
     tab_hover_t: Vec<f32>,
-    nav_hover_t: [f32; 9],
+    nav_hover_t: [f32; 10],
 
     // Layout кэш
     tab_rects: Vec<RECT>,
@@ -162,10 +163,11 @@ fn nav_idx(kind: NavBtnKind) -> usize {
         NavBtnKind::Reload => 2,
         NavBtnKind::Home => 3,
         NavBtnKind::Theme => 4,
-        NavBtnKind::Settings => 5,
-        NavBtnKind::AdBlock => 6,
-        NavBtnKind::LiteMode => 7,
-        NavBtnKind::TrimRam => 8,
+        NavBtnKind::WatchParty => 5,
+        NavBtnKind::Settings => 6,
+        NavBtnKind::AdBlock => 7,
+        NavBtnKind::LiteMode => 8,
+        NavBtnKind::TrimRam => 9,
     }
 }
 
@@ -290,7 +292,7 @@ impl AppState {
             ram_ratio_anim: 0.0,
             new_tab_hover_t: 0.0,
             tab_hover_t: Vec::new(),
-            nav_hover_t: [0.0; 9],
+            nav_hover_t: [0.0; 10],
             tab_rects: Vec::new(),
             close_rects: Vec::new(),
             new_tab_rect: RECT::default(),
@@ -398,6 +400,20 @@ impl AppState {
             Self::activate_tab(state_rc, idx);
         } else {
             Self::open_new_tab(state_rc, SETTINGS_PAGE_URL.to_string(), true);
+        }
+    }
+
+    pub fn open_watch_tab(state_rc: &Rc<RefCell<AppState>>) {
+        let existing = {
+            let st = state_rc.borrow();
+            st.tabs
+                .iter()
+                .position(|t| t.url.to_ascii_lowercase().starts_with(WATCH_PAGE_URL))
+        };
+        if let Some(idx) = existing {
+            Self::activate_tab(state_rc, idx);
+        } else {
+            Self::open_new_tab(state_rc, WATCH_PAGE_URL.to_string(), true);
         }
     }
 
@@ -849,6 +865,7 @@ impl AppState {
         right = ram.left - 10;
         for (kind, width) in [
             (NavBtnKind::Settings, 32),
+            (NavBtnKind::WatchParty, 32),
             (NavBtnKind::LiteMode, 43),
             (NavBtnKind::AdBlock, 40),
             (NavBtnKind::Theme, 58),
@@ -1384,6 +1401,11 @@ impl AppState {
                     let on = match button.kind {
                         NavBtnKind::AdBlock => self.adblock_enabled.get(),
                         NavBtnKind::LiteMode => self.lite_enabled.get(),
+                        NavBtnKind::WatchParty => self
+                            .tabs
+                            .get(self.active_index)
+                            .map(|t| t.url.to_ascii_lowercase().starts_with(WATCH_PAGE_URL))
+                            .unwrap_or(false),
                         _ => false,
                     };
                     if on || hover > 0.0 {
@@ -1514,6 +1536,20 @@ impl AppState {
                     NavBtnKind::Reload => ("\u{e72c}", pal.text_primary, self.font_icons),
                     NavBtnKind::Home => ("\u{e80f}", pal.text_primary, self.font_icons),
                     NavBtnKind::Theme => ("Тема", pal.text_muted, self.font_ui),
+                    NavBtnKind::WatchParty => (
+                        "\u{e716}",
+                        if self
+                            .tabs
+                            .get(self.active_index)
+                            .map(|t| t.url.to_ascii_lowercase().starts_with(WATCH_PAGE_URL))
+                            .unwrap_or(false)
+                        {
+                            pal.accent
+                        } else {
+                            pal.text_primary
+                        },
+                        self.font_icons,
+                    ),
                     NavBtnKind::Settings => (
                         "\u{e713}",
                         if self.config.zapret_enabled {
@@ -2265,6 +2301,10 @@ pub unsafe extern "system" fn main_wnd_proc(
                             if let Some(index) = choose_theme(hwnd, anchor, current) {
                                 rc.borrow_mut().select_theme(index);
                             }
+                        }
+                        NavBtnKind::WatchParty => {
+                            drop(st);
+                            AppState::open_watch_tab(&rc);
                         }
                         NavBtnKind::Settings => {
                             drop(st);

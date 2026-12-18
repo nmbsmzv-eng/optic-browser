@@ -3,6 +3,7 @@ use std::path::Path;
 
 pub const START_PAGE_URL: &str = "https://optic.local/startpage.html";
 pub const SETTINGS_PAGE_URL: &str = "https://optic.local/settings.html";
+pub const WATCH_PAGE_URL: &str = "https://optic.local/watch.html";
 
 /// Автоматически рассчитанный профиль производительности,
 /// масштабируемый пропорционально выбранному лимиту ОЗУ (100 – 4000 МБ).
@@ -374,6 +375,7 @@ pub fn is_media_url(url: &str) -> bool {
         || lower.contains("youtu.be")
         || lower.contains("twitch.tv")
         || lower.contains("vimeo.com")
+        || lower.contains("watch.html")
 }
 
 fn percent_encode(input: &str) -> String {
