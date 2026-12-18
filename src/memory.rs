@@ -1,4 +1,3 @@
-use std::collections::{HashMap, HashSet, VecDeque};
 use std::mem::size_of;
 use windows::Win32::Foundation::{CloseHandle, BOOL, HANDLE, INVALID_HANDLE_VALUE};
 use windows::Win32::System::Diagnostics::ToolHelp::{
@@ -60,8 +59,9 @@ impl MemoryStats {
     }
 }
 
+/// Быстрый обход дерева дочерних процессов без HashMap/HashSet-аллокаций.
 pub fn get_descendant_pids(root_pid: u32, extra_root_pid: u32) -> Vec<u32> {
-    let mut children_map: HashMap<u32, Vec<u32>> = HashMap::new();
+    let mut pairs: Vec<(u32, u32)> = Vec::with_capacity(256);
 
     unsafe {
         let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
@@ -78,10 +78,7 @@ pub fn get_descendant_pids(root_pid: u32, extra_root_pid: u32) -> Vec<u32> {
 
         if Process32FirstW(snap, &mut pe).is_ok() {
             loop {
-                children_map
-                    .entry(pe.th32ParentProcessID)
-                    .or_default()
-                    .push(pe.th32ProcessID);
+                pairs.push((pe.th32ProcessID, pe.th32ParentProcessID));
                 if Process32NextW(snap, &mut pe).is_err() {
                     break;
                 }
@@ -90,26 +87,25 @@ pub fn get_descendant_pids(root_pid: u32, extra_root_pid: u32) -> Vec<u32> {
         let _ = CloseHandle(snap);
     }
 
-    let mut visited = HashSet::new();
-    let mut queue = VecDeque::new();
-    let mut result = Vec::new();
+    let mut frontier: Vec<u32> = Vec::with_capacity(16);
+    let mut result: Vec<u32> = Vec::with_capacity(16);
 
     if root_pid != 0 {
-        visited.insert(root_pid);
-        queue.push_back(root_pid);
+        frontier.push(root_pid);
     }
-    if extra_root_pid != 0 && visited.insert(extra_root_pid) {
-        queue.push_back(extra_root_pid);
+    if extra_root_pid != 0 && extra_root_pid != root_pid {
+        frontier.push(extra_root_pid);
         result.push(extra_root_pid);
     }
 
-    while let Some(curr) = queue.pop_front() {
-        if let Some(kids) = children_map.get(&curr) {
-            for &kid in kids {
-                if visited.insert(kid) {
-                    result.push(kid);
-                    queue.push_back(kid);
-                }
+    let mut cursor = 0;
+    while cursor < frontier.len() {
+        let parent = frontier[cursor];
+        cursor += 1;
+        for &(pid, ppid) in &pairs {
+            if ppid == parent && pid != root_pid && !result.contains(&pid) {
+                result.push(pid);
+                frontier.push(pid);
             }
         }
     }

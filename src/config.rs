@@ -4,6 +4,98 @@ use std::path::Path;
 pub const START_PAGE_URL: &str = "https://optic.local/startpage.html";
 pub const SETTINGS_PAGE_URL: &str = "https://optic.local/settings.html";
 
+/// Автоматически рассчитанный профиль производительности,
+/// масштабируемый пропорционально выбранному лимиту ОЗУ (100 – 4000 МБ).
+#[derive(Clone, Copy, Debug)]
+pub struct PerformanceProfile {
+    pub tier_name: &'static str,
+    pub renderer_process_limit: u32,
+    pub v8_max_old_space_mb: u32,
+    pub disk_cache_mb: u32,
+    pub media_cache_mb: u32,
+    pub suspend_after_sec: u64,
+    pub discard_after_sec: u64,
+    pub auto_trim_interval_sec: u64,
+    pub optimize_v8_for_size: bool,
+    pub enable_bfcache: bool,
+    pub enable_prerender: bool,
+    pub active_normal_memory: bool,
+}
+
+impl PerformanceProfile {
+    pub fn from_budget(budget_mb: u32) -> Self {
+        let mb = budget_mb.clamp(100, 4000);
+
+        // Плавное масштабирование пропорционально бюджету (500 МБ = 1x, 1000 МБ = ~2x, 2000+ МБ = турбо)
+        let renderer_process_limit = ((mb as f32 / 125.0).round() as u32).clamp(1, 16);
+        let v8_max_old_space_mb = ((mb as f32 * 0.75).round() as u32).clamp(160, 1536);
+        let disk_cache_mb = ((mb as f32 * 0.25).round() as u32).clamp(32, 1024);
+        let media_cache_mb = ((mb as f32 * 0.125).round() as u32).clamp(16, 512);
+
+        if mb <= 250 {
+            Self {
+                tier_name: "Ультра-экономный",
+                renderer_process_limit,
+                v8_max_old_space_mb,
+                disk_cache_mb,
+                media_cache_mb,
+                suspend_after_sec: 20,
+                discard_after_sec: 90,
+                auto_trim_interval_sec: 20,
+                optimize_v8_for_size: true,
+                enable_bfcache: false,
+                enable_prerender: false,
+                active_normal_memory: false,
+            }
+        } else if mb <= 650 {
+            Self {
+                tier_name: "Сбалансированный",
+                renderer_process_limit,
+                v8_max_old_space_mb,
+                disk_cache_mb,
+                media_cache_mb,
+                suspend_after_sec: 45,
+                discard_after_sec: 240,
+                auto_trim_interval_sec: 35,
+                optimize_v8_for_size: false,
+                enable_bfcache: false,
+                enable_prerender: false,
+                active_normal_memory: false,
+            }
+        } else if mb <= 1500 {
+            Self {
+                tier_name: "Быстрый (2×)",
+                renderer_process_limit,
+                v8_max_old_space_mb,
+                disk_cache_mb,
+                media_cache_mb,
+                suspend_after_sec: 150,
+                discard_after_sec: 720,
+                auto_trim_interval_sec: 60,
+                optimize_v8_for_size: false,
+                enable_bfcache: true,
+                enable_prerender: false,
+                active_normal_memory: true,
+            }
+        } else {
+            Self {
+                tier_name: "Турбо (Максимум)",
+                renderer_process_limit,
+                v8_max_old_space_mb,
+                disk_cache_mb,
+                media_cache_mb,
+                suspend_after_sec: 360,
+                discard_after_sec: 1800,
+                auto_trim_interval_sec: 120,
+                optimize_v8_for_size: false,
+                enable_bfcache: true,
+                enable_prerender: true,
+                active_normal_memory: true,
+            }
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Config {
     pub home_url: String,
@@ -31,7 +123,7 @@ pub struct Config {
 
 impl Default for Config {
     fn default() -> Self {
-        Self {
+        let mut cfg = Self {
             home_url: START_PAGE_URL.to_string(),
             search_template: "https://duckduckgo.com/?q={0}".to_string(),
             theme_index: 0,
@@ -42,7 +134,7 @@ impl Default for Config {
             media_cache_size_bytes: 64 * 1024 * 1024,
             suspend_after_sec: 45,
             discard_after_sec: 240,
-            auto_trim_interval_sec: 30,
+            auto_trim_interval_sec: 35,
             adblock_enabled: true,
             lite_mode_enabled: false,
             disable_gpu: false,
@@ -53,11 +145,29 @@ impl Default for Config {
             custom_color1: "#58c4f6".to_string(),
             custom_color2: "#a78bfa".to_string(),
             custom_dark: true,
-        }
+        };
+        cfg.sync_from_budget();
+        cfg
     }
 }
 
 impl Config {
+    pub fn performance_profile(&self) -> PerformanceProfile {
+        PerformanceProfile::from_budget(self.max_ram_budget_mb)
+    }
+
+    /// Автоматически пересчитывает все лимиты процессов, V8, кэша и таймеров под выбранный бюджет ОЗУ.
+    pub fn sync_from_budget(&mut self) {
+        let p = self.performance_profile();
+        self.renderer_process_limit = p.renderer_process_limit;
+        self.v8_max_old_space_mb = p.v8_max_old_space_mb;
+        self.disk_cache_size_bytes = p.disk_cache_mb.saturating_mul(1024 * 1024);
+        self.media_cache_size_bytes = p.media_cache_mb.saturating_mul(1024 * 1024);
+        self.suspend_after_sec = p.suspend_after_sec;
+        self.discard_after_sec = p.discard_after_sec;
+        self.auto_trim_interval_sec = p.auto_trim_interval_sec;
+    }
+
     pub fn load_from_dir(exe_dir: &Path) -> Self {
         let mut cfg = Self::default();
         let ini_path = exe_dir.join("optic.ini");
@@ -75,6 +185,8 @@ impl Config {
             };
             cfg.apply_key(k.trim(), v.trim());
         }
+        // Автоподстройка всех параметров под выбранный MaxRamBudgetMb
+        cfg.sync_from_budget();
         cfg
     }
 
@@ -117,31 +229,6 @@ impl Config {
             "maxrambudgetmb" => {
                 if let Ok(v) = val.parse::<u32>() {
                     self.max_ram_budget_mb = v.clamp(100, 4000);
-                }
-            }
-            "rendererprocesslimit" => {
-                if let Ok(v) = val.parse::<u32>() {
-                    self.renderer_process_limit = v.clamp(1, 16);
-                }
-            }
-            "v8maxoldspacemb" => {
-                if let Ok(v) = val.parse::<u32>() {
-                    self.v8_max_old_space_mb = v.clamp(64, 4096);
-                }
-            }
-            "suspendafterseconds" => {
-                if let Ok(v) = val.parse::<u64>() {
-                    self.suspend_after_sec = v.max(5);
-                }
-            }
-            "discardafterseconds" => {
-                if let Ok(v) = val.parse::<u64>() {
-                    self.discard_after_sec = v.max(15);
-                }
-            }
-            "autotrimintervalseconds" => {
-                if let Ok(v) = val.parse::<u64>() {
-                    self.auto_trim_interval_sec = v;
                 }
             }
             "adblockenabledbydefault" => {
@@ -191,9 +278,29 @@ impl Config {
     }
 
     pub fn build_chromium_args(&self, proxy_port: Option<u16>) -> String {
+        let p = self.performance_profile();
+        let js_flags = if p.optimize_v8_for_size {
+            format!(
+                "--max-old-space-size={} --optimize-for-size",
+                p.v8_max_old_space_mb
+            )
+        } else {
+            format!("--max-old-space-size={}", p.v8_max_old_space_mb)
+        };
+
+        let mut disabled_features = String::from(
+            "Translate,OptimizationHints,MediaRouter,InterestFeedContentSuggestions",
+        );
+        if !p.enable_bfcache {
+            disabled_features.push_str(",BackForwardCache");
+        }
+        if !p.enable_prerender {
+            disabled_features.push_str(",Prerender2");
+        }
+
         let mut args = format!(
             "--renderer-process-limit={} \
-             --js-flags=\"--max-old-space-size={}\" \
+             --js-flags=\"{}\" \
              --disk-cache-size={} \
              --media-cache-size={} \
              --process-per-site \
@@ -205,13 +312,21 @@ impl Config {
              --disable-sync \
              --disable-default-apps \
              --disable-extensions \
-             --disable-features=Translate,OptimizationHints,MediaRouter,InterestFeedContentSuggestions,BackForwardCache,Prerender2 \
+             --disable-features={} \
              --no-pings",
-            self.renderer_process_limit,
-            self.v8_max_old_space_mb,
+            p.renderer_process_limit,
+            js_flags,
             self.disk_cache_size_bytes,
-            self.media_cache_size_bytes
+            self.media_cache_size_bytes,
+            disabled_features
         );
+
+        if p.enable_bfcache {
+            args.push_str(" --enable-features=BackForwardCache");
+        }
+        if self.max_ram_budget_mb <= 250 {
+            args.push_str(" --aggressive-cache-discard");
+        }
 
         if let Some(port) = proxy_port {
             args.push_str(&format!(

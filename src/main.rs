@@ -79,9 +79,9 @@ fn main() {
         *cell.borrow_mut() = Some(state.clone());
     });
 
-    // Проверка бюджета и фоновых вкладок.
+    // Проверка бюджета и фоновых вкладок каждые 2 секунды (меньше нагрузки на CPU).
     unsafe {
-        let _ = SetTimer(hwnd, TIMER_RAM_GUARD, 1000, None);
+        let _ = SetTimer(hwnd, TIMER_RAM_GUARD, 2000, None);
         let _ = ShowWindow(hwnd, SW_SHOW);
     }
 

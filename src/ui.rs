@@ -413,6 +413,7 @@ impl AppState {
         let downloading = zapret::DOWNLOADING.load(std::sync::atomic::Ordering::SeqCst);
         let busy = zapret::SYSTEM_BUSY.load(std::sync::atomic::Ordering::SeqCst);
         let profile = zapret::profile_by_id(&self.config.zapret_profile);
+        let prof = self.config.performance_profile();
         let script = format!(
             "if (window.__opticSettingsUpdate) {{ window.__opticSettingsUpdate({{ \
                 zapretEnabled: {}, zapretProfile: '{}', zapretProfileLabel: '{}', \
@@ -420,7 +421,9 @@ impl AppState {
                 zapretRunning: {}, zapretDownloading: {}, zapretBusy: {}, \
                 adblockEnabled: {}, liteEnabled: {}, \
                 ramBudgetMb: {}, themeIndex: {}, \
-                customColor1: '{}', customColor2: '{}', customDark: {} \
+                customColor1: '{}', customColor2: '{}', customDark: {}, \
+                perfTier: '{}', perfRenderers: {}, perfV8Mb: {}, perfCacheMb: {}, \
+                perfSuspendSec: {}, perfBfCache: {} \
             }}); }}",
             if self.config.zapret_enabled { "true" } else { "false" },
             profile.id,
@@ -436,7 +439,13 @@ impl AppState {
             self.theme_index,
             self.config.custom_color1,
             self.config.custom_color2,
-            if self.config.custom_dark { "true" } else { "false" }
+            if self.config.custom_dark { "true" } else { "false" },
+            prof.tier_name,
+            prof.renderer_process_limit,
+            prof.v8_max_old_space_mb,
+            prof.disk_cache_mb,
+            prof.suspend_after_sec,
+            if prof.enable_bfcache { "true" } else { "false" }
         );
         for tab in &self.tabs {
             if tab
@@ -557,8 +566,35 @@ impl AppState {
             if let Ok(mb) = mb_str.parse::<u32>() {
                 let clamped = mb.clamp(100, 4000);
                 self.config.max_ram_budget_mb = clamped;
+                self.config.sync_from_budget();
+                let p = self.config.performance_profile();
                 self.config
                     .save_key(&self.app_dir, "MaxRamBudgetMb", &clamped.to_string());
+                self.config.save_key(
+                    &self.app_dir,
+                    "RendererProcessLimit",
+                    &p.renderer_process_limit.to_string(),
+                );
+                self.config.save_key(
+                    &self.app_dir,
+                    "V8MaxOldSpaceMb",
+                    &p.v8_max_old_space_mb.to_string(),
+                );
+                self.config.save_key(
+                    &self.app_dir,
+                    "SuspendAfterSeconds",
+                    &p.suspend_after_sec.to_string(),
+                );
+                self.config.save_key(
+                    &self.app_dir,
+                    "DiscardAfterSeconds",
+                    &p.discard_after_sec.to_string(),
+                );
+                if let Some(active_tab) = self.tabs.get(self.active_index) {
+                    active_tab.set_memory_target(
+                        p.active_normal_memory || crate::config::is_media_url(&active_tab.url),
+                    );
+                }
                 self.run_ram_guard(false);
                 self.invalidate_chrome();
                 self.push_settings_state();

@@ -258,6 +258,15 @@
     cursor: pointer; transition: border-color 0.15s ease, color 0.15s ease;
   }
   .preset-chip:hover, .preset-chip.active { border-color: var(--accent); color: var(--text); }
+  .perf-box {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+    gap: 8px; padding: 12px 14px; border-radius: 13px;
+    background: var(--bg); border: 1px solid var(--border);
+  }
+  .perf-item { display: flex; flex-direction: column; gap: 2px; }
+  .perf-k { font-size: 11px; color: var(--muted); }
+  .perf-v { font-size: 13px; font-weight: 700; color: var(--text); }
+  .perf-v.accent { color: var(--accent); }
 
   /* Конструктор кастомного градиента */
   .grad-preview {
@@ -410,6 +419,14 @@
             <input type="range" class="ram-range" id="ramSlider" min="100" max="4000" step="50" value="500">
             <div class="ram-scale">
               <span>100 МБ</span><span>1000 МБ</span><span>2000 МБ</span><span>3000 МБ</span><span>4000 МБ</span>
+            </div>
+            <div class="perf-box" id="perfBox">
+              <div class="perf-item"><span class="perf-k">Режим</span><span class="perf-v accent" id="perfTier">Сбалансированный</span></div>
+              <div class="perf-item"><span class="perf-k">Рендереры</span><span class="perf-v" id="perfRenderers">4 процесса</span></div>
+              <div class="perf-item"><span class="perf-k">V8 JS Heap</span><span class="perf-v" id="perfV8">384 МБ</span></div>
+              <div class="perf-item"><span class="perf-k">Диск-кэш</span><span class="perf-v" id="perfCache">128 МБ</span></div>
+              <div class="perf-item"><span class="perf-k">Заморозка фона</span><span class="perf-v" id="perfSuspend">45 сек</span></div>
+              <div class="perf-item"><span class="perf-k">BFCache</span><span class="perf-v" id="perfBf">Выкл</span></div>
             </div>
             <div class="row">
               <div class="preset-row" id="ramPresets">
@@ -680,15 +697,37 @@
     gradPresetsBox.appendChild(sw);
   });
 
+  // Расчёт и отображение авто-профиля производительности прямо при движении ползунка
+  function renderPerfPreview(mb) {
+    const m = Math.max(100, Math.min(4000, Number(mb) || 500));
+    const renderers = Math.max(1, Math.min(16, Math.round(m / 125)));
+    const v8 = Math.max(160, Math.min(1536, Math.round(m * 0.75)));
+    const cache = Math.max(32, Math.min(1024, Math.round(m * 0.25)));
+    let tier = "Сбалансированный", susp = 45, bf = false;
+    if (m <= 250) { tier = "Ультра-экономный"; susp = 20; bf = false; }
+    else if (m <= 650) { tier = "Сбалансированный"; susp = 45; bf = false; }
+    else if (m <= 1500) { tier = "Быстрый (2×)"; susp = 150; bf = true; }
+    else { tier = "Турбо (Максимум)"; susp = 360; bf = true; }
+
+    document.getElementById("perfTier").textContent = tier;
+    document.getElementById("perfRenderers").textContent = renderers + " проц.";
+    document.getElementById("perfV8").textContent = v8 + " МБ";
+    document.getElementById("perfCache").textContent = cache + " МБ";
+    document.getElementById("perfSuspend").textContent = susp + " сек";
+    document.getElementById("perfBf").textContent = bf ? "Вкл (быстро)" : "Выкл";
+  }
+
   // Ползунок ОЗУ 100..4000 МБ
   ramSlider.addEventListener("mousedown", () => { ramSliding = true; });
   ramSlider.addEventListener("mouseup", () => { ramSliding = false; });
   ramSlider.addEventListener("input", () => {
     ramBudgetText.textContent = ramSlider.value + " МБ";
+    renderPerfPreview(ramSlider.value);
   });
   ramSlider.addEventListener("change", () => {
     ramSliding = false;
     ramBudgetText.textContent = ramSlider.value + " МБ";
+    renderPerfPreview(ramSlider.value);
     send("ram:budget:" + ramSlider.value);
   });
   document.querySelectorAll("#ramPresets .preset-chip").forEach((chip) => {
@@ -696,10 +735,12 @@
       const mb = chip.dataset.mb;
       ramSlider.value = mb;
       ramBudgetText.textContent = mb + " МБ";
+      renderPerfPreview(mb);
       send("ram:budget:" + mb);
     });
   });
 
+  renderPerfPreview(500);
   updateGradPreview();
 
   zapretToggle.addEventListener("change", () => {
@@ -754,6 +795,7 @@
     if (st.ramBudgetMb && !ramSliding) {
       ramBudgetText.textContent = st.ramBudgetMb + " МБ";
       ramSlider.value = String(st.ramBudgetMb);
+      renderPerfPreview(st.ramBudgetMb);
       document.querySelectorAll("#ramPresets .preset-chip").forEach((c) => {
         c.classList.toggle("active", Number(c.dataset.mb) === Number(st.ramBudgetMb));
       });

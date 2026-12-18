@@ -136,6 +136,19 @@ impl BrowserTab {
         }
     }
 
+    pub fn set_memory_target(&self, normal: bool) {
+        if let Some(ref wv) = self.webview {
+            if let Ok(wv19) = wv.cast::<ICoreWebView2_19>() {
+                let level = if normal {
+                    COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL
+                } else {
+                    COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW
+                };
+                let _ = unsafe { wv19.SetMemoryUsageTargetLevel(level) };
+            }
+        }
+    }
+
     pub fn can_go_back(&self) -> bool {
         let Some(ref wv) = self.webview else {
             return false;

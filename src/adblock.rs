@@ -74,6 +74,7 @@ const BLOCKED_PATHS: &[&str] = &[
     "/metrika/tag.js",
 ];
 
+#[inline]
 fn extract_host_and_path(uri: &str) -> Option<(&str, &str)> {
     let after_scheme = uri.split_once("://")?.1;
     match after_scheme.find('/') {
@@ -89,6 +90,51 @@ fn extract_host_and_path(uri: &str) -> Option<(&str, &str)> {
     }
 }
 
+/// Zero-allocation проверка суффикса домена без учёта регистра.
+#[inline]
+fn host_matches_safe(host: &str, safe: &str) -> bool {
+    if host.len() < safe.len() {
+        return false;
+    }
+    if host.len() == safe.len() {
+        return host.eq_ignore_ascii_case(safe);
+    }
+    let split = host.len() - safe.len();
+    host.as_bytes()[split - 1] == b'.' && host[split..].eq_ignore_ascii_case(safe)
+}
+
+/// Zero-allocation поиск ASCII-подстроки без учёта регистра (needle в нижнем регистре).
+#[inline]
+fn contains_ascii_ci(haystack: &str, needle_lower: &str) -> bool {
+    let h = haystack.as_bytes();
+    let n = needle_lower.as_bytes();
+    if n.is_empty() || h.len() < n.len() {
+        return false;
+    }
+    let first = n[0];
+    let limit = h.len() - n.len();
+    let mut i = 0;
+    while i <= limit {
+        if h[i].to_ascii_lowercase() == first {
+            let mut matched = true;
+            let mut j = 1;
+            while j < n.len() {
+                if h[i + j].to_ascii_lowercase() != n[j] {
+                    matched = false;
+                    break;
+                }
+                j += 1;
+            }
+            if matched {
+                return true;
+            }
+        }
+        i += 1;
+    }
+    false
+}
+
+/// 100% zero-allocation фильтр ресурсов (не создаёт String в heap на каждый HTTP-запрос).
 pub fn should_block(
     uri: &str,
     ctx: COREWEBVIEW2_WEB_RESOURCE_CONTEXT,
@@ -114,25 +160,24 @@ pub fn should_block(
         return false;
     }
 
-    let lower = uri.to_ascii_lowercase();
-    let Some((host, path)) = extract_host_and_path(&lower) else {
+    let Some((host, path)) = extract_host_and_path(uri) else {
         return false;
     };
 
-    for safe in SAFE_HOSTS {
-        if host == *safe || host.ends_with(&format!(".{safe}")) {
+    for &safe in SAFE_HOSTS {
+        if host_matches_safe(host, safe) {
             return false;
         }
     }
 
-    for blocked in BLOCKED_HOSTS {
-        if host.contains(blocked) {
+    for &blocked in BLOCKED_HOSTS {
+        if contains_ascii_ci(host, blocked) {
             return true;
         }
     }
 
-    for marker in BLOCKED_PATHS {
-        if path.contains(marker) {
+    for &marker in BLOCKED_PATHS {
+        if contains_ascii_ci(path, marker) {
             return true;
         }
     }

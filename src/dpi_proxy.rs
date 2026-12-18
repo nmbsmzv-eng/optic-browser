@@ -250,23 +250,23 @@ fn send_tls_with_dpi_bypass(
     match strat {
         SplitStrategy::TlsRecordMidSni => {
             write_tls_record(server, ver_hi, ver_lo, &payload[..sni_mid])?;
-            thread::sleep(Duration::from_millis(2));
+            thread::sleep(Duration::from_millis(1));
             write_tls_record(server, ver_hi, ver_lo, &payload[sni_mid..])?;
         }
         SplitStrategy::TlsRecordPos1AndSni => {
             write_tls_record(server, ver_hi, ver_lo, &payload[..1])?;
-            thread::sleep(Duration::from_millis(2));
+            thread::sleep(Duration::from_millis(1));
             write_tls_record(server, ver_hi, ver_lo, &payload[1..sni_mid])?;
-            thread::sleep(Duration::from_millis(2));
+            thread::sleep(Duration::from_millis(1));
             write_tls_record(server, ver_hi, ver_lo, &payload[sni_mid..])?;
         }
         SplitStrategy::TlsTripleRecordSni => {
             let p1 = sni_start.clamp(2, payload.len() - 4);
             let p2 = sni_mid.clamp(p1 + 1, payload.len() - 2);
             write_tls_record(server, ver_hi, ver_lo, &payload[..p1])?;
-            thread::sleep(Duration::from_millis(2));
+            thread::sleep(Duration::from_millis(1));
             write_tls_record(server, ver_hi, ver_lo, &payload[p1..p2])?;
-            thread::sleep(Duration::from_millis(2));
+            thread::sleep(Duration::from_millis(1));
             write_tls_record(server, ver_hi, ver_lo, &payload[p2..])?;
         }
         SplitStrategy::TcpPos1 => {
@@ -341,7 +341,7 @@ fn write_tcp_split(server: &mut TcpStream, data: &[u8], split_at: usize) -> io::
     let pos = split_at.clamp(1, data.len() - 1);
     server.write_all(&data[..pos])?;
     server.flush()?;
-    thread::sleep(Duration::from_millis(3));
+    thread::sleep(Duration::from_millis(1));
     server.write_all(&data[pos..])?;
     server.flush()
 }
