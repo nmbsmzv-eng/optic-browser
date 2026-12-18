@@ -85,6 +85,9 @@ fn main() {
         let _ = ShowWindow(hwnd, SW_SHOW);
     }
 
+    // Запускаем фоновый монитор ОЗУ (UI-поток читает атомики за 0 мс)
+    memory::start_background_monitor();
+
     // Запускаем локальный DPI-прокси (работает строго только для OPTIC Browser)
     let proxy_port = dpi_proxy::start_local_proxy();
     let scope = zapret::ZapretScope::from_str(&cfg.zapret_scope);

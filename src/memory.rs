@@ -1,4 +1,8 @@
 use std::mem::size_of;
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::thread;
+use std::time::Duration;
+
 use windows::Win32::Foundation::{CloseHandle, BOOL, HANDLE, INVALID_HANDLE_VALUE};
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
@@ -10,6 +14,12 @@ use windows::Win32::System::Threading::{
 
 const QUOTA_LIMITS_HARDWS_MIN_DISABLE: u32 = 0x0000_0002;
 const QUOTA_LIMITS_HARDWS_MAX_ENABLE: u32 = 0x0000_0004;
+
+static MONITOR_STARTED: AtomicBool = AtomicBool::new(false);
+static TRACKED_BROWSER_PID: AtomicU32 = AtomicU32::new(0);
+static CACHED_HOST_BYTES: AtomicU64 = AtomicU64::new(0);
+static CACHED_WV_BYTES: AtomicU64 = AtomicU64::new(0);
+static CACHED_WV_PROCS: AtomicU32 = AtomicU32::new(0);
 
 #[repr(C)]
 #[derive(Default)]
@@ -38,6 +48,12 @@ extern "system" {
 
 #[link(name = "kernel32")]
 extern "system" {
+    fn SetProcessWorkingSetSize(
+        h_process: HANDLE,
+        dw_minimum_working_set_size: usize,
+        dw_maximum_working_set_size: usize,
+    ) -> BOOL;
+
     fn SetProcessWorkingSetSizeEx(
         h_process: HANDLE,
         dw_minimum_working_set_size: usize,
@@ -57,6 +73,36 @@ impl MemoryStats {
     pub fn total_mb(&self) -> f64 {
         (self.host_ws_bytes + self.webview_ws_bytes) as f64 / (1024.0 * 1024.0)
     }
+}
+
+pub fn set_tracked_browser_pid(pid: u32) {
+    if pid != 0 {
+        TRACKED_BROWSER_PID.store(pid, Ordering::Relaxed);
+    }
+}
+
+/// Мгновенное чтение статистики ОЗУ с UI-потока без системных вызовов (0 мс задержки).
+pub fn cached_stats() -> MemoryStats {
+    MemoryStats {
+        host_ws_bytes: CACHED_HOST_BYTES.load(Ordering::Relaxed),
+        webview_ws_bytes: CACHED_WV_BYTES.load(Ordering::Relaxed),
+        webview_process_count: CACHED_WV_PROCS.load(Ordering::Relaxed),
+    }
+}
+
+/// Запускает фоновый поток мониторинга ОЗУ (раз в 2 секунды), полностью разгружая UI-поток.
+pub fn start_background_monitor() {
+    if MONITOR_STARTED.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    thread::spawn(|| loop {
+        let pid = TRACKED_BROWSER_PID.load(Ordering::Relaxed);
+        let st = collect_stats(pid);
+        CACHED_HOST_BYTES.store(st.host_ws_bytes, Ordering::Relaxed);
+        CACHED_WV_BYTES.store(st.webview_ws_bytes, Ordering::Relaxed);
+        CACHED_WV_PROCS.store(st.webview_process_count, Ordering::Relaxed);
+        thread::sleep(Duration::from_secs(2));
+    });
 }
 
 /// Быстрый обход дерева дочерних процессов без HashMap/HashSet-аллокаций.
@@ -147,93 +193,152 @@ pub fn collect_stats(webview_browser_pid: u32) -> MemoryStats {
     stats
 }
 
-const MIB: u64 = 1024 * 1024;
-const PAGE: u64 = 4096;
-
-fn apply_hard_working_set_cap(handle: HANDLE, bytes: u64) {
+fn apply_hard_working_set_cap(h_process: HANDLE, min_bytes: usize, mut max_bytes: usize) {
+    if max_bytes <= min_bytes {
+        max_bytes = min_bytes + 2 * 1024 * 1024;
+    }
     unsafe {
-        // Windows expects a positive minimum and may reject quota changes.
-        let result = SetProcessWorkingSetSizeEx(
-            handle,
-            PAGE as usize,
-            bytes as usize,
+        let ok = SetProcessWorkingSetSizeEx(
+            h_process,
+            min_bytes,
+            max_bytes,
             QUOTA_LIMITS_HARDWS_MAX_ENABLE | QUOTA_LIMITS_HARDWS_MIN_DISABLE,
         );
-        if !result.as_bool() {
-            let _ = EmptyWorkingSet(handle);
+        if !ok.as_bool() {
+            let _ = EmptyWorkingSet(h_process);
+            let _ = SetProcessWorkingSetSize(h_process, usize::MAX, usize::MAX);
         }
     }
 }
 
-fn working_set_limits(weights: &[u64], budget: u64) -> Vec<u64> {
-    let count = weights.len() as u64;
-    let floor = (budget / count.max(1) / 4).min(8 * MIB) / PAGE * PAGE;
-    let remainder = budget - floor * count;
-    let total: u64 = weights.iter().sum();
-    weights
-        .iter()
-        .map(|&weight| {
-            let share =
-                (u128::from(remainder) * u128::from(weight) / u128::from(total.max(1))) as u64;
-            floor + share / PAGE * PAGE
-        })
-        .collect()
+/// Мягкий, плавный тримминг в фоновом потоке (без page-fault фризов на 60 FPS видео).
+/// Сбрасывает только реально неиспользуемые страницы и обновляет кэш статистики.
+pub fn soft_trim_async(webview_browser_pid: u32) {
+    thread::spawn(move || {
+        let self_pid = unsafe { GetCurrentProcessId() };
+        let self_handle = unsafe { GetCurrentProcess() };
+        unsafe {
+            let _ = SetProcessWorkingSetSize(self_handle, usize::MAX, usize::MAX);
+        }
+        for pid in get_descendant_pids(self_pid, webview_browser_pid) {
+            unsafe {
+                if let Ok(h) = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_SET_QUOTA, false, pid)
+                {
+                    if !h.is_invalid() {
+                        let _ = SetProcessWorkingSetSize(h, usize::MAX, usize::MAX);
+                        let _ = CloseHandle(h);
+                    }
+                }
+            }
+        }
+        let st = collect_stats(webview_browser_pid);
+        CACHED_HOST_BYTES.store(st.host_ws_bytes, Ordering::Relaxed);
+        CACHED_WV_BYTES.store(st.webview_ws_bytes, Ordering::Relaxed);
+        CACHED_WV_PROCS.store(st.webview_process_count, Ordering::Relaxed);
+    });
 }
 
-/// Apply per-process resident limits with a reserve for processes that start between samples.
-pub fn enforce_ram_budget(webview_browser_pid: u32, max_budget_mb: u32) {
-    let budget = u64::from(max_budget_mb) * MIB;
-    let host_limit = (budget / 10).min(24 * MIB) / PAGE * PAGE;
-    let webview_limit = budget * 94 / 100 - host_limit;
-    let self_pid = unsafe { GetCurrentProcessId() };
-    let processes: Vec<_> = get_descendant_pids(self_pid, webview_browser_pid)
-        .into_iter()
-        .filter_map(|pid| unsafe {
-            let handle =
-                OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_SET_QUOTA, false, pid).ok()?;
-            Some((handle, query_working_set(handle).max(2 * MIB)))
-        })
-        .collect();
-    if processes.is_empty() {
+/// Асинхронное применение потолка Working Set (вызывается в фоне, чтобы UI оставался 60 FPS).
+/// Когда `protect_media_smoothness == true` (активный YouTube / видео), вместо жёсткого
+/// QUOTA_LIMITS_HARDWS_MAX_ENABLE (вызывающего дропы FPS) выполняется мягкий тримминг.
+pub fn enforce_ram_budget_async(
+    webview_browser_pid: u32,
+    max_budget_mb: u32,
+    protect_media_smoothness: bool,
+) {
+    if protect_media_smoothness {
+        soft_trim_async(webview_browser_pid);
         return;
     }
-    let weights: Vec<_> = processes.iter().map(|(_, weight)| *weight).collect();
-    apply_hard_working_set_cap(unsafe { GetCurrentProcess() }, host_limit);
-    for ((handle, _), limit) in processes
-        .into_iter()
-        .zip(working_set_limits(&weights, webview_limit))
-    {
-        apply_hard_working_set_cap(handle, limit.max(PAGE));
-        let _ = unsafe { CloseHandle(handle) };
-    }
+
+    thread::spawn(move || {
+        enforce_ram_budget(webview_browser_pid, max_budget_mb);
+        let st = collect_stats(webview_browser_pid);
+        CACHED_HOST_BYTES.store(st.host_ws_bytes, Ordering::Relaxed);
+        CACHED_WV_BYTES.store(st.webview_ws_bytes, Ordering::Relaxed);
+        CACHED_WV_PROCS.store(st.webview_process_count, Ordering::Relaxed);
+    });
 }
 
-pub fn trim_all_processes(webview_browser_pid: u32) {
+pub fn enforce_ram_budget(webview_browser_pid: u32, max_budget_mb: u32) {
+    let budget_mb = max_budget_mb.max(60) as u64;
     let self_pid = unsafe { GetCurrentProcessId() };
-    for pid in get_descendant_pids(self_pid, webview_browser_pid) {
+    let self_handle = unsafe { GetCurrentProcess() };
+
+    let host_cap_mb = 8u64;
+    apply_hard_working_set_cap(
+        self_handle,
+        1024 * 1024,
+        (host_cap_mb * 1024 * 1024) as usize,
+    );
+
+    let pids = get_descendant_pids(self_pid, webview_browser_pid);
+    if pids.is_empty() {
+        return;
+    }
+
+    let wv_budget_bytes = budget_mb.saturating_sub(host_cap_mb + 4).max(40) * 1024 * 1024;
+
+    let mut alive: Vec<(u32, u64)> = Vec::with_capacity(pids.len());
+    let mut total_weight: u64 = 0;
+
+    for pid in pids {
         unsafe {
-            if let Ok(handle) = OpenProcess(PROCESS_SET_QUOTA, false, pid) {
-                let _ = EmptyWorkingSet(handle);
-                let _ = CloseHandle(handle);
+            if let Ok(h) = OpenProcess(PROCESS_QUERY_INFORMATION, false, pid) {
+                if !h.is_invalid() {
+                    let ws = query_working_set(h).max(2 * 1024 * 1024);
+                    let _ = CloseHandle(h);
+                    alive.push((pid, ws));
+                    total_weight += ws;
+                }
+            }
+        }
+    }
+
+    if alive.is_empty() || total_weight == 0 {
+        return;
+    }
+
+    let min_child = 2 * 1024 * 1024usize;
+    for (pid, weight) in alive {
+        let share = (weight as f64) / (total_weight as f64);
+        let cap = ((share * (wv_budget_bytes as f64)) as usize).max(6 * 1024 * 1024);
+        unsafe {
+            if let Ok(h) = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_SET_QUOTA, false, pid) {
+                if !h.is_invalid() {
+                    apply_hard_working_set_cap(h, min_child, cap);
+                    let _ = CloseHandle(h);
+                }
             }
         }
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+pub fn trim_all_processes_async(webview_browser_pid: u32, max_budget_mb: u32) {
+    thread::spawn(move || {
+        let self_pid = unsafe { GetCurrentProcessId() };
+        let self_handle = unsafe { GetCurrentProcess() };
+        unsafe {
+            let _ = EmptyWorkingSet(self_handle);
+            let _ = SetProcessWorkingSetSize(self_handle, usize::MAX, usize::MAX);
+        }
 
-    #[test]
-    fn resident_limits_fit_even_with_many_small_renderers() {
-        let budget = 445 * MIB;
-        let mut weights = vec![2 * MIB; 32];
-        weights[0] = 220 * MIB;
-        let limits = working_set_limits(&weights, budget);
-        assert!(limits.iter().sum::<u64>() <= budget);
-        assert!(limits
-            .iter()
-            .all(|limit| *limit >= PAGE && *limit % PAGE == 0));
-        assert!(limits[0] > limits[1]);
-    }
+        for pid in get_descendant_pids(self_pid, webview_browser_pid) {
+            unsafe {
+                if let Ok(h) = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_SET_QUOTA, false, pid)
+                {
+                    if !h.is_invalid() {
+                        let _ = EmptyWorkingSet(h);
+                        let _ = SetProcessWorkingSetSize(h, usize::MAX, usize::MAX);
+                        let _ = CloseHandle(h);
+                    }
+                }
+            }
+        }
+        enforce_ram_budget(webview_browser_pid, max_budget_mb);
+        let st = collect_stats(webview_browser_pid);
+        CACHED_HOST_BYTES.store(st.host_ws_bytes, Ordering::Relaxed);
+        CACHED_WV_BYTES.store(st.webview_ws_bytes, Ordering::Relaxed);
+        CACHED_WV_PROCS.store(st.webview_process_count, Ordering::Relaxed);
+    });
 }

@@ -974,11 +974,14 @@ impl AppState {
             st.relayout();
             let bounds = st.webview_bounds();
             let fade = st.animate && previous != idx;
+            let active_normal = st.config.performance_profile().active_normal_memory;
             let tab = &mut st.tabs[idx];
             if tab.is_initialized() {
                 if tab.power_state == TabPowerState::Suspended {
                     tab.resume_if_needed();
                 }
+                let is_media = crate::config::is_media_url(&tab.url);
+                tab.set_memory_target(active_normal || is_media);
                 tab.last_active = Instant::now();
                 tab.set_visible(true);
                 if fade {
@@ -999,6 +1002,7 @@ impl AppState {
             }
             if previous != idx {
                 if let Some(old) = st.tabs.get(previous) {
+                    old.set_memory_target(false);
                     old.set_visible(false);
                 }
             }
@@ -1114,6 +1118,7 @@ impl AppState {
                 move |pid| {
                     let s = rc_pid.borrow();
                     s.browser_pid.set(pid);
+                    memory::set_tracked_browser_pid(pid);
                 },
                 move |msg| {
                     if let Ok(mut s) = rc_msg.try_borrow_mut() {
@@ -1167,7 +1172,10 @@ impl AppState {
         let now = Instant::now();
         let pid = self.browser_pid.get();
         let budget = self.config.max_ram_budget_mb;
+        let profile = self.config.performance_profile();
         let mut tabs_changed = false;
+
+        // 1. Заморозка / выгрузка старых фоновых вкладок по таймеру
         for (index, tab) in self.tabs.iter_mut().enumerate() {
             if index == self.active_index || !tab.is_initialized() {
                 continue;
@@ -1182,9 +1190,37 @@ impl AppState {
             tabs_changed |= tab.power_state != prior_state;
         }
 
-        let stats = memory::collect_stats(pid);
+        // 2. LRU-ограничитель одновременно живых вкладок (чтобы 20-50 вкладок не роняли FPS)
+        let live_count = self.tabs.iter().filter(|t| t.is_initialized()).count();
+        if live_count > profile.max_live_tabs {
+            let excess = live_count - profile.max_live_tabs;
+            for _ in 0..excess {
+                let oldest = self
+                    .tabs
+                    .iter_mut()
+                    .enumerate()
+                    .filter(|(index, tab)| {
+                        *index != self.active_index
+                            && tab.is_initialized()
+                            && !tab.is_playing_audio()
+                    })
+                    .min_by_key(|(_, tab)| tab.last_active);
+                if let Some((_, tab)) = oldest {
+                    tab.discard(true);
+                    tabs_changed = true;
+                } else {
+                    break;
+                }
+            }
+        }
+
+        // 3. Мгновенное чтение статистики ОЗУ из фонового монитора (0 мс на UI-потоке)
+        let stats = memory::cached_stats();
         let used = stats.total_mb();
         let pressure = used >= f64::from(budget) * 0.90;
+
+        // 4. При нехватке ОЗУ освобождаем память за счёт старых фоновых вкладок,
+        //    сохраняя запас для плавной активной вкладки (YouTube 60 FPS)
         if pressure && !manual {
             let oldest = self
                 .tabs
@@ -1194,7 +1230,7 @@ impl AppState {
                     *index != self.active_index
                         && tab.is_initialized()
                         && (used >= f64::from(budget)
-                            || now.duration_since(tab.last_active).as_secs() >= 4)
+                            || now.duration_since(tab.last_active).as_secs() >= 3)
                         && !tab.is_playing_audio()
                 })
                 .min_by_key(|(_, tab)| tab.last_active);
@@ -1204,23 +1240,28 @@ impl AppState {
             }
         }
 
-        if pressure {
-            memory::enforce_ram_budget(pid, budget);
-        }
+        // Защищаем плавность 60 FPS, когда на активной вкладке YouTube / видео / звук
+        let protect_media = self.tabs.get(self.active_index).is_some_and(|t| {
+            t.is_playing_audio() || crate::config::is_media_url(&t.url)
+        });
+
         let interval = self.config.auto_trim_interval_sec;
         let auto_trim = used >= f64::from(budget)
             && interval > 0
             && now.duration_since(self.last_auto_trim).as_secs() >= interval;
-        if manual || auto_trim {
-            memory::trim_all_processes(pid);
+
+        if manual {
+            memory::trim_all_processes_async(pid, budget);
             self.last_auto_trim = now;
+        } else if pressure || auto_trim {
+            memory::enforce_ram_budget_async(pid, budget, protect_media);
+            if auto_trim {
+                self.last_auto_trim = now;
+            }
         }
+
         let last_reading = self.last_stats.total_mb().round();
-        self.last_stats = if pressure || manual {
-            memory::collect_stats(pid)
-        } else {
-            stats
-        };
+        self.last_stats = stats;
         if tabs_changed || manual || self.last_stats.total_mb().round() != last_reading {
             self.ensure_anim_running();
         }

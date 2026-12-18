@@ -16,6 +16,7 @@ pub struct PerformanceProfile {
     pub suspend_after_sec: u64,
     pub discard_after_sec: u64,
     pub auto_trim_interval_sec: u64,
+    pub max_live_tabs: usize,
     pub optimize_v8_for_size: bool,
     pub enable_bfcache: bool,
     pub enable_prerender: bool,
@@ -26,11 +27,10 @@ impl PerformanceProfile {
     pub fn from_budget(budget_mb: u32) -> Self {
         let mb = budget_mb.clamp(100, 4000);
 
-        // Плавное масштабирование пропорционально бюджету (500 МБ = 1x, 1000 МБ = ~2x, 2000+ МБ = турбо)
-        let renderer_process_limit = ((mb as f32 / 125.0).round() as u32).clamp(1, 16);
-        let v8_max_old_space_mb = ((mb as f32 * 0.75).round() as u32).clamp(160, 1536);
-        let disk_cache_mb = ((mb as f32 * 0.25).round() as u32).clamp(32, 1024);
-        let media_cache_mb = ((mb as f32 * 0.125).round() as u32).clamp(16, 512);
+        let renderer_process_limit = ((mb as f32 / 125.0).round() as u32).clamp(2, 16);
+        let v8_max_old_space_mb = ((mb as f32 * 0.80).round() as u32).clamp(192, 1536);
+        let disk_cache_mb = ((mb as f32 * 0.25).round() as u32).clamp(48, 1024);
+        let media_cache_mb = ((mb as f32 * 0.15).round() as u32).clamp(32, 512);
 
         if mb <= 250 {
             Self {
@@ -39,9 +39,10 @@ impl PerformanceProfile {
                 v8_max_old_space_mb,
                 disk_cache_mb,
                 media_cache_mb,
-                suspend_after_sec: 20,
-                discard_after_sec: 90,
-                auto_trim_interval_sec: 20,
+                suspend_after_sec: 15,
+                discard_after_sec: 60,
+                auto_trim_interval_sec: 25,
+                max_live_tabs: 2,
                 optimize_v8_for_size: true,
                 enable_bfcache: false,
                 enable_prerender: false,
@@ -54,13 +55,14 @@ impl PerformanceProfile {
                 v8_max_old_space_mb,
                 disk_cache_mb,
                 media_cache_mb,
-                suspend_after_sec: 45,
-                discard_after_sec: 240,
-                auto_trim_interval_sec: 35,
+                suspend_after_sec: 35,
+                discard_after_sec: 180,
+                auto_trim_interval_sec: 40,
+                max_live_tabs: if mb <= 350 { 3 } else { 5 },
                 optimize_v8_for_size: false,
                 enable_bfcache: false,
                 enable_prerender: false,
-                active_normal_memory: false,
+                active_normal_memory: true,
             }
         } else if mb <= 1500 {
             Self {
@@ -72,6 +74,7 @@ impl PerformanceProfile {
                 suspend_after_sec: 150,
                 discard_after_sec: 720,
                 auto_trim_interval_sec: 60,
+                max_live_tabs: 9,
                 optimize_v8_for_size: false,
                 enable_bfcache: true,
                 enable_prerender: false,
@@ -87,6 +90,7 @@ impl PerformanceProfile {
                 suspend_after_sec: 360,
                 discard_after_sec: 1800,
                 auto_trim_interval_sec: 120,
+                max_live_tabs: 18,
                 optimize_v8_for_size: false,
                 enable_bfcache: true,
                 enable_prerender: true,
@@ -307,6 +311,9 @@ impl Config {
              --enable-quic \
              --enable-zero-copy \
              --enable-gpu-rasterization \
+             --use-angle=d3d11 \
+             --enable-accelerated-video-decode \
+             --ignore-gpu-blocklist \
              --disable-background-networking \
              --disable-component-update \
              --disable-sync \
